@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# ---- FPL Pick Score project ----
+# Ignore all downloaded and generated data, but keep the folders
+data/raw/*
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+
+# Local databases
+*.duckdb
+*.duckdb.wal

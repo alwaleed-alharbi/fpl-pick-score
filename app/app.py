@@ -6,34 +6,38 @@ import streamlit as st
 DB_PATH = Path(__file__).resolve().parents[1] / "data" / "processed" / "fpl.duckdb"
 
 st.set_page_config(page_title="FPL Pick Score", page_icon="⚽", layout="wide")
-st.title("FPL Pick Score ⚽")
-st.caption("Position-aware scores from 0 to 100. Higher is a better pick.")
-
-
-@st.cache_data
-def load_scores():
-    con = duckdb.connect(str(DB_PATH), read_only=True)
-    df = con.execute(
-        "SELECT position, player, status, availability, raw_score, pick_score "
-        "FROM pick_scores ORDER BY pick_score DESC"
-    ).df()
-    con.close()
-    return df
-
-
-scores = load_scores()
-st.dataframe(scores, hide_index=True)
-from pathlib import Path
-
-import duckdb
-import streamlit as st
-
-DB_PATH = Path(__file__).resolve().parents[1] / "data" / "processed" / "fpl.duckdb"
-
-st.set_page_config(page_title="FPL Pick Score", page_icon="⚽", layout="wide")
-st.title("FPL Pick Score ⚽")
-st.caption("Position-aware scores from 0 to 100. Higher is a better pick.")
-
+st.markdown(
+    """
+    <style>
+    h1, h2, h3 { font-weight: 800; letter-spacing: -0.02em; }
+    .hero {
+        background: linear-gradient(135deg, #0B3D2E 0%, #14573F 60%, #1D7050 100%);
+        border-radius: 28px;
+        padding: 44px 48px;
+        margin-bottom: 24px;
+    }
+    .hero h1 { color: #FFFFFF; font-size: 3.4rem; margin: 0; line-height: 1.05; }
+    .hero p { color: #CFE3D8; margin: 14px 0 0 0; font-size: 1.1rem; }
+    .pill {
+        display: inline-block;
+        background: rgba(255, 255, 255, 0.15);
+        color: #FFFFFF;
+        border-radius: 999px;
+        padding: 6px 16px;
+        margin: 20px 8px 0 0;
+        font-size: 0.9rem;
+    }
+    </style>
+    <div class="hero">
+        <h1>Pick smarter.</h1>
+        <p>Every FPL player scored from 0 to 100 against their own position.</p>
+        <span class="pill">Position-aware</span>
+        <span class="pill">Injury-adjusted</span>
+        <span class="pill">Updated every gameweek</span>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 @st.cache_data
 def load_scores():

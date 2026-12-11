@@ -27,4 +27,8 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 Python · SQL · DuckDB · Databricks · Streamlit
 
 ## Status
-🚧 In progress: Milestone 1 (repo setup and data ingestion)
+- ✅ Milestone 1: repo setup and raw FPL API ingestion
+- ✅ Milestone 2: cleaned DuckDB tables
+- ✅ Milestone 3: position-aware Pick Score, with automated tests
+- ⏳ Milestone 4: Databricks pipeline and Streamlit dashboard
+- 🔜 Milestone 5: news and press-conference signals

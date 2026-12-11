@@ -1,0 +1,38 @@
+WITH base AS (
+    SELECT
+        position,
+        player,
+        price,
+        total_points,
+        total_points * 90.0 / minutes AS pts_per_90,
+        (xg + xa) * 90.0 / minutes AS xgi_per_90,
+        total_points / price AS pts_per_m
+    FROM players
+    WHERE minutes > 450
+),
+ranked AS (
+    SELECT
+        position,
+        player,
+        price,
+        total_points,
+        PERCENT_RANK() OVER (PARTITION BY position ORDER BY pts_per_90) AS pts90_pct,
+        PERCENT_RANK() OVER (PARTITION BY position ORDER BY xgi_per_90) AS xgi_pct,
+        PERCENT_RANK() OVER (PARTITION BY position ORDER BY pts_per_m) AS value_pct
+    FROM base
+)
+SELECT
+    position,
+    player,
+    price,
+    total_points,
+    ROUND(100 * (
+        CASE position
+            WHEN 'GKP' THEN 0.5 * pts90_pct + 0.0 * xgi_pct + 0.5 * value_pct
+            WHEN 'DEF' THEN 0.4 * pts90_pct + 0.2 * xgi_pct + 0.4 * value_pct
+            WHEN 'MID' THEN 0.4 * pts90_pct + 0.4 * xgi_pct + 0.2 * value_pct
+            WHEN 'FWD' THEN 0.4 * pts90_pct + 0.5 * xgi_pct + 0.1 * value_pct
+        END
+    ), 1) AS pick_score
+FROM ranked
+ORDER BY pick_score DESC

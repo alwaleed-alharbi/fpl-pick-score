@@ -23,7 +23,28 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 | `tests` | Automated tests |
 | `app` | Streamlit dashboard |
 
-## Tech stack
+## How to run
+Requires Git and Python 3.
+
+```bash
+git clone https://github.com/alwaleed-alharbi/fpl-pick-score.git
+cd fpl-pick-score
+python -m venv .venv
+source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+Then run the pipeline in order:
+
+```bash
+python src/ingestion/fetch_fpl.py          # download raw data from the FPL API
+python src/transform/load_duckdb.py        # build the cleaned tables
+python src/scoring/build_pick_scores.py    # build the pick_scores table
+python -m pytest -v                        # check the score rules
+```
+
+
+## Tech stack 
 Python · SQL · DuckDB · Databricks · Streamlit
 
 ## Status

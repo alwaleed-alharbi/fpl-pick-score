@@ -36,6 +36,8 @@ scored AS (
 SELECT
     position,
     player,
+    price,
+    total_points,
     status,
     availability,
     ROUND(raw_score, 1) AS raw_score,

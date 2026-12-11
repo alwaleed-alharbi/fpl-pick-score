@@ -1,5 +1,8 @@
 WITH base AS (
     SELECT
+        player_id,
+        player_code,
+        team_id,
         position,
         player,
         price,
@@ -34,6 +37,9 @@ scored AS (
     FROM ranked
 )
 SELECT
+    player_id,
+    player_code,
+    team_id,
     position,
     player,
     price,

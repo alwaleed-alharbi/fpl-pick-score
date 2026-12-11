@@ -23,9 +23,10 @@ def build_tables(con, bootstrap, fixtures):
     con.execute(f"""
         CREATE OR REPLACE TABLE teams AS
         SELECT
-            t.id         AS team_id,
-            t.name       AS team_name,
-            t.short_name AS team_short
+        t.id         AS team_id,
+        t.name       AS team_name,
+        t.short_name AS team_short,
+        t.code       AS team_code
         FROM (SELECT unnest(teams) AS t FROM read_json_auto('{bootstrap}'))
     """)
 
@@ -33,6 +34,7 @@ def build_tables(con, bootstrap, fixtures):
         CREATE OR REPLACE TABLE players AS
         SELECT
             p.id         AS player_id,
+            p.code       AS player_code,
             p.web_name   AS player,
             p.team       AS team_id,
             CASE p.element_type
@@ -80,6 +82,36 @@ def build_tables(con, bootstrap, fixtures):
         FROM read_json_auto('{fixtures}')
     """)
 
+    con.execute("""
+        CREATE OR REPLACE TABLE upcoming_fixtures AS
+        WITH team_games AS (
+            SELECT home_team_id AS team_id, away_team_id AS opponent_id,
+                   TRUE AS is_home, home_difficulty AS difficulty,
+                   gameweek, kickoff_time
+            FROM fixtures
+            WHERE NOT finished AND gameweek IS NOT NULL
+            UNION ALL
+            SELECT away_team_id, home_team_id,
+                   FALSE, away_difficulty,
+                   gameweek, kickoff_time
+            FROM fixtures
+            WHERE NOT finished AND gameweek IS NOT NULL
+        ),
+        numbered AS (
+            SELECT *,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY team_id ORDER BY gameweek, kickoff_time
+                   ) AS game_no
+            FROM team_games
+        )
+        SELECT n.team_id, n.game_no, n.gameweek, n.kickoff_time,
+               n.is_home, n.difficulty, n.opponent_id,
+               o.team_short AS opponent
+        FROM numbered n
+        JOIN teams o ON o.team_id = n.opponent_id
+        WHERE n.game_no <= 5
+    """)
+
 
 def main():
     bootstrap = latest_file("bootstrap_static")
@@ -88,7 +120,7 @@ def main():
 
     with duckdb.connect(str(DB_PATH)) as con:
         build_tables(con, bootstrap, fixtures)
-        for table in ["teams", "players", "fixtures"]:
+        for table in ["teams", "players", "fixtures", "upcoming_fixtures"]:
             count = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             print(f"{table}: {count} rows")
 

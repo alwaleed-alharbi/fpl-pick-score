@@ -28,9 +28,12 @@ def main():
     )
     players = rows_as_dicts(
         con,
-        "SELECT player_id, player_code, team_id, position, player AS name, price, "
-        "total_points, status, availability, raw_score, pick_score "
-        "FROM pick_scores ORDER BY pick_score DESC",
+        "SELECT p.player_id, p.player_code, p.team_id, p.position, p.player AS name, "
+        "p.price, p.total_points, p.status, "
+        "COALESCE(p.chance_next_round, 100) / 100.0 AS availability, "
+        "s.raw_score, s.pick_score "
+        "FROM players p LEFT JOIN pick_scores s ON s.player_id = p.player_id "
+        "ORDER BY s.pick_score DESC NULLS LAST, p.total_points DESC",
     )
     con.close()
 

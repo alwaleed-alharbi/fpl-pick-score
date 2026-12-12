@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FPL Pick Score</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="hero">
+    <h1>My Team</h1>
+    <p>Build your squad, then compare players to decide your next move.</p>
+  </header>
+
+  <main class="layout">
+    <section class="toolbar">
+      <label for="formation">Formation</label>
+      <select id="formation"></select>
+      <button id="clear" class="ghost">Clear squad</button>
+    </section>
+
+    <section class="stats" id="stats"></section>
+
+    <section class="pitch" id="pitch"></section>
+
+    <section class="bench">
+      <h2>Substitutes</h2>
+      <div class="bench-row" id="bench"></div>
+    </section>
+  </main>
+
+  <div class="overlay" id="overlay" hidden>
+    <div class="picker" role="dialog" aria-modal="true">
+      <div class="picker-head">
+        <h2 id="pickerTitle">Choose a player</h2>
+        <button id="pickerClose" class="close" aria-label="Close">&times;</button>
+      </div>
+      <input id="search" type="search" placeholder="Search by name or team" autocomplete="off">
+      <div class="picker-list" id="pickerList"></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="detailOverlay" hidden>
+    <div class="picker detail" role="dialog" aria-modal="true">
+      <div class="picker-head">
+        <h2 id="detailTitle">Player</h2>
+        <button id="detailClose" class="close" aria-label="Close">&times;</button>
+      </div>
+      <div id="detailBody" class="detail-body"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

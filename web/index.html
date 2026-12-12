@@ -16,8 +16,10 @@
     <section class="toolbar">
       <label for="formation">Formation</label>
       <select id="formation"></select>
-      <div class="stats" id="stats"></div>
+      <button id="clear" class="ghost">Clear squad</button>
     </section>
+
+    <section class="stats" id="stats"></section>
 
     <section class="pitch" id="pitch"></section>
 
@@ -26,6 +28,17 @@
       <div class="bench-row" id="bench"></div>
     </section>
   </main>
+
+  <div class="overlay" id="overlay" hidden>
+    <div class="picker" role="dialog" aria-modal="true">
+      <div class="picker-head">
+        <h2 id="pickerTitle">Choose a player</h2>
+        <button id="pickerClose" class="close" aria-label="Close">&times;</button>
+      </div>
+      <input id="search" type="search" placeholder="Search by name or team" autocomplete="off">
+      <div class="picker-list" id="pickerList"></div>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>

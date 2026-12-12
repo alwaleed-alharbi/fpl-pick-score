@@ -9,6 +9,7 @@ const FORMATIONS = {
 };
 const BUDGET = 100;
 const STORAGE_KEY = "fpl-pick-score-squad-v1";
+const scoreText = (p) => (p.pick_score == null ? "–" : Math.round(p.pick_score));
 const shirtUrl = (teamCode) =>
   `https://fantasy.premierleague.com/dist/img/shirts/standard/shirt_${teamCode}-110.png`;
 
@@ -85,7 +86,7 @@ function spotHtml(slot) {
   return `
     <div class="spot" data-slot="${slot.id}" data-position="${slot.position}">
       <button class="remove" data-remove="${slot.id}" aria-label="Remove ${player.name}">&times;</button>
-      <span class="score">${Math.round(player.pick_score)}</span>
+      <span class="score">${scoreText(player)}</span>
       <img class="shirt" src="${shirtUrl(team.team_code)}" alt="${team.team_short} shirt">
       <div class="name">${player.name}</div>
       <div class="info ${fixture ? fixture.level : ""}">${fixture ? fixture.text : team.team_short}</div>
@@ -103,10 +104,11 @@ function render() {
 
 function renderStats(slots) {
   const picked = slots.map((s) => playersById[squad[s.id]]).filter(Boolean);
+  const scored = picked.filter((p) => p.pick_score != null);
   const spent = picked.reduce((sum, p) => sum + p.price, 0);
   const left = BUDGET - spent;
-  const average = picked.length
-    ? Math.round(picked.reduce((sum, p) => sum + p.pick_score, 0) / picked.length)
+  const average = scored.length
+    ? Math.round(scored.reduce((sum, p) => sum + p.pick_score, 0) / scored.length)
     : 0;
   statsElement.innerHTML = `
     <div class="stat"><div class="label">Players</div><div class="value">${picked.length}/15</div></div>
@@ -151,7 +153,8 @@ function openDetail(slotId, position) {
         p.position === position &&
         p.player_id !== player.player_id &&
         !taken.has(p.player_id) &&
-        p.pick_score > player.pick_score &&
+        p.pick_score != null &&
+        p.pick_score > (player.pick_score ?? 0) &&
         p.price <= budgetForSlot
     )
     .sort((a, b) => b.pick_score - a.pick_score)
@@ -167,7 +170,7 @@ function openDetail(slotId, position) {
       <div class="facts">
         <div class="fact"><div class="label">Team</div><div class="value">${team.team_short}</div></div>
         <div class="fact"><div class="label">Price</div><div class="value">£${player.price.toFixed(1)}m</div></div>
-        <div class="fact"><div class="label">Pick Score</div><div class="value">${Math.round(player.pick_score)}</div></div>
+        <div class="fact"><div class="label">Pick Score</div><div class="value">${scoreText(player)}</div></div>
         <div class="fact"><div class="label">Total points</div><div class="value">${player.total_points}</div></div>
         <div class="fact"><div class="label">Status</div><div class="value">${availability}</div></div>
         <div class="fact"><div class="label">Budget for swap</div><div class="value">£${budgetForSlot.toFixed(1)}m</div></div>
@@ -188,7 +191,7 @@ function openDetail(slotId, position) {
           <img src="${shirtUrl(t.team_code)}" alt="">
           <div class="who"><strong>${p.name}</strong><span>${t.team_name}</span></div>
           <div class="money">£${p.price.toFixed(1)}m (${sign}${priceDiff.toFixed(1)})</div>
-          <div class="up">+${Math.round(p.pick_score - player.pick_score)}</div>
+          <div class="up">+${Math.round(p.pick_score - (player.pick_score ?? 0))}</div>
           <button class="swap" data-swap="${p.player_id}">Swap</button>
         </div>`;
             })
@@ -233,8 +236,7 @@ function renderPickerList(position) {
         team.team_name.toLowerCase().includes(query) ||
         team.team_short.toLowerCase().includes(query)
       );
-    })
-    .slice(0, 80);
+    });
 
   if (!matches.length) {
     pickerList.innerHTML = `<div class="empty-list">No players found</div>`;
@@ -248,7 +250,7 @@ function renderPickerList(position) {
           <img src="${shirtUrl(team.team_code)}" alt="">
           <div class="who"><strong>${p.name}</strong><span>${team.team_name}</span></div>
           <span class="price">£${p.price.toFixed(1)}m</span>
-          <span class="badge">${Math.round(p.pick_score)}</span>
+          <span class="badge">${scoreText(p)}</span>
         </div>`;
     })
     .join("");
@@ -328,7 +330,7 @@ async function start() {
   }
   formationSelect.value = FORMATIONS[saved.formation] ? saved.formation : "4-4-2";
 
-  const response = await fetch("data/players.json");
+  const response = await fetch("data/players.json", { cache: "no-store" });
   data = await response.json();
   teamsById = Object.fromEntries(data.teams.map((t) => [t.team_id, t]));
   playersById = Object.fromEntries(data.players.map((p) => [p.player_id, p]));

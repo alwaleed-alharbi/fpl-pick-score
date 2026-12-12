@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FPL Pick Score</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="hero">
+    <h1>My Team</h1>
+    <p>Build your squad, then compare players to decide your next move.</p>
+  </header>
+
+  <main class="layout">
+    <section class="toolbar">
+      <label for="formation">Formation</label>
+      <select id="formation"></select>
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <section class="pitch" id="pitch"></section>
+
+    <section class="bench">
+      <h2>Substitutes</h2>
+      <div class="bench-row" id="bench"></div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

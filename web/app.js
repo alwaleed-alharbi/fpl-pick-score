@@ -20,6 +20,11 @@ const overlay = document.getElementById("overlay");
 const searchInput = document.getElementById("search");
 const pickerList = document.getElementById("pickerList");
 const pickerTitle = document.getElementById("pickerTitle");
+const detailOverlay = document.getElementById("detailOverlay");
+const detailBody = document.getElementById("detailBody");
+const detailTitle = document.getElementById("detailTitle");
+const photoUrl = (code) =>
+  `https://resources.premierleague.com/premierleague25/photos/players/110x140/${code}.png`;
 
 let data = null;
 let teamsById = {};
@@ -27,6 +32,7 @@ let playersById = {};
 let saved = loadSaved();
 let squad = saved.squad;
 let activeSlot = null;
+let detailSlot = null;
 
 function loadSaved() {
   try {
@@ -109,6 +115,95 @@ function renderStats(slots) {
     <div class="stat"><div class="label">Avg Pick Score</div><div class="value">${average}</div></div>`;
 }
 
+function squadSlots() {
+  const { rows, bench } = visibleSlots();
+  return [...rows.flat(), ...bench];
+}
+
+function spentExcluding(slotId) {
+  return squadSlots()
+    .filter((s) => s.id !== slotId)
+    .map((s) => playersById[squad[s.id]])
+    .filter(Boolean)
+    .reduce((sum, p) => sum + p.price, 0);
+}
+
+function fixtureChips(team) {
+  return team.fixtures
+    .map((f) => {
+      const level = f.diff <= 2 ? "easy" : f.diff >= 4 ? "hard" : "";
+      return `<span class="chip ${level}">${teamsById[f.opp].team_short} (${f.home ? "H" : "A"})</span>`;
+    })
+    .join("");
+}
+
+function openDetail(slotId, position) {
+  detailSlot = slotId;
+  const player = playersById[squad[slotId]];
+  const team = teamsById[player.team_id];
+  const budgetForSlot = BUDGET - spentExcluding(slotId);
+  const taken = new Set(
+    Object.entries(squad).filter(([slot]) => slot !== slotId).map(([, id]) => id)
+  );
+  const better = data.players
+    .filter(
+      (p) =>
+        p.position === position &&
+        p.player_id !== player.player_id &&
+        !taken.has(p.player_id) &&
+        p.pick_score > player.pick_score &&
+        p.price <= budgetForSlot
+    )
+    .sort((a, b) => b.pick_score - a.pick_score)
+    .slice(0, 6);
+
+  const availability =
+    player.availability >= 1 ? "Available" : `${Math.round(player.availability * 100)}% chance`;
+
+  detailTitle.textContent = player.name;
+  detailBody.innerHTML = `
+    <div class="detail-top">
+      <img class="photo" src="${photoUrl(player.player_code)}" alt="${player.name}">
+      <div class="facts">
+        <div class="fact"><div class="label">Team</div><div class="value">${team.team_short}</div></div>
+        <div class="fact"><div class="label">Price</div><div class="value">£${player.price.toFixed(1)}m</div></div>
+        <div class="fact"><div class="label">Pick Score</div><div class="value">${Math.round(player.pick_score)}</div></div>
+        <div class="fact"><div class="label">Total points</div><div class="value">${player.total_points}</div></div>
+        <div class="fact"><div class="label">Status</div><div class="value">${availability}</div></div>
+        <div class="fact"><div class="label">Budget for swap</div><div class="value">£${budgetForSlot.toFixed(1)}m</div></div>
+      </div>
+    </div>
+    <h3>Next 5 games</h3>
+    <div class="fixtures">${fixtureChips(team)}</div>
+    <h3>Better options (same position, fits your budget)</h3>
+    ${
+      better.length
+        ? better
+            .map((p) => {
+              const t = teamsById[p.team_id];
+              const priceDiff = p.price - player.price;
+              const sign = priceDiff > 0 ? "+" : "";
+              return `
+        <div class="alt-row">
+          <img src="${shirtUrl(t.team_code)}" alt="">
+          <div class="who"><strong>${p.name}</strong><span>${t.team_name}</span></div>
+          <div class="money">£${p.price.toFixed(1)}m (${sign}${priceDiff.toFixed(1)})</div>
+          <div class="up">+${Math.round(p.pick_score - player.pick_score)}</div>
+          <button class="swap" data-swap="${p.player_id}">Swap</button>
+        </div>`;
+            })
+            .join("")
+        : `<div class="none">No better player fits your budget. This pick looks strong.</div>`
+    }
+    <button class="secondary" data-change="${position}">Choose another player</button>`;
+  detailOverlay.hidden = false;
+}
+
+function closeDetail() {
+  detailOverlay.hidden = true;
+  detailSlot = null;
+}
+
 function openPicker(slotId, position) {
   activeSlot = slotId;
   pickerTitle.textContent = `Choose a ${position}`;
@@ -168,7 +263,9 @@ function onSlotClick(event) {
     return;
   }
   const spot = event.target.closest(".spot");
-  if (spot) openPicker(spot.dataset.slot, spot.dataset.position);
+  if (!spot) return;
+  if (squad[spot.dataset.slot]) openDetail(spot.dataset.slot, spot.dataset.position);
+  else openPicker(spot.dataset.slot, spot.dataset.position);
 }
 
 function setupEvents() {
@@ -188,7 +285,29 @@ function setupEvents() {
     if (event.target === overlay) closePicker();
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !overlay.hidden) closePicker();
+    if (event.key !== "Escape") return;
+    if (!overlay.hidden) closePicker();
+    if (!detailOverlay.hidden) closeDetail();
+  });
+  document.getElementById("detailClose").addEventListener("click", closeDetail);
+  detailOverlay.addEventListener("click", (event) => {
+    if (event.target === detailOverlay) closeDetail();
+  });
+  detailBody.addEventListener("click", (event) => {
+    const swap = event.target.closest("[data-swap]");
+    if (swap) {
+      squad[detailSlot] = Number(swap.dataset.swap);
+      save();
+      closeDetail();
+      render();
+      return;
+    }
+    const change = event.target.closest("[data-change]");
+    if (change) {
+      const slot = detailSlot;
+      closeDetail();
+      openPicker(slot, change.dataset.change);
+    }
   });
   searchInput.addEventListener("input", () => {
     if (activeSlot) renderPickerList(activeSlot.split("-")[1]);

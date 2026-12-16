@@ -47,6 +47,14 @@ python src/export/export_web_data.py       # write the data file for the website
 python -m pytest -v                        # check the score rules
 ```
 
+Or run all four steps at once:
+
+```bash
+python src/pipeline/run_pipeline.py
+```
+
+The same script runs automatically every day at 03:00 UTC through GitHub Actions (`.github/workflows/daily-refresh.yml`) and commits the fresh `web/data/players.json`. The website shows a "Data last updated" time at the bottom.
+
 Then start the website and open <http://localhost:8000>:
 
 ```bash

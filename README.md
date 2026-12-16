@@ -123,7 +123,7 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ Milestone 1: repo setup and raw FPL API ingestion
 - ✅ Milestone 2: cleaned DuckDB tables
 - ✅ Milestone 3: position-aware Pick Score, with automated tests
-- ✅ Website: team on a pitch, player cards, compare and swap, captain picks, transfer planner, FPL team import and league ranks
+- ✅ Website: team on a pitch, player cards, compare and swap, captain picks, transfer planner (1/3/5-game window, provisional scores for low-minutes players), FPL team import and league ranks
 - ✅ Pick Score v2: form, fixtures, creativity and defence
 - ✅ Daily auto-refresh with GitHub Actions
 - ✅ Your team name replaces "My Team" after import, and your team is remembered in the browser (with a "Forget my team" button)

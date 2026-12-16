@@ -44,6 +44,7 @@ def build_tables(con, bootstrap, fixtures):
             END          AS position,
             p.now_cost / 10 AS price,
             p.total_points,
+            p.event_points AS last_gw_points,
             p.minutes,
             p.starts,
             p.goals_scored,

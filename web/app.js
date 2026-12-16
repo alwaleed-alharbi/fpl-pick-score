@@ -16,6 +16,9 @@ const shirtUrl = (teamCode) =>
   `https://fantasy.premierleague.com/dist/img/shirts/standard/shirt_${teamCode}-110.png`;
 const photoUrl = (code) =>
   `https://resources.premierleague.com/premierleague25/photos/players/110x140/${code}.png`;
+const gwPoints = (p) => `${p.last_gw_points ?? 0} pts`;
+const gwLabel = () => (data && data.last_gameweek ? `GW${data.last_gameweek}` : "Last GW");
+const ppgText = (p) => Number(p.points_per_game || 0).toFixed(1);
 const scoreText = (p) => (p.pick_score == null ? "–" : Math.round(p.pick_score));
 const matchesPosition = (player, position) =>
   position === "OUT" ? player.position !== "GKP" : player.position === position;
@@ -188,9 +191,9 @@ function renderPlanner() {
       const sign = priceDiff > 0 ? "+" : "";
       return `
       <div class="plan-row">
-        <div class="plan-player out" data-info="${s.out.player_id}"><img src="${shirtUrl(outTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.out.name)}</strong><span>${outTeam.team_short} · ${s.out.pick_score == null ? `est. ${Math.round(provisionalScore(s.out))} (provisional)` : scoreText(s.out)}</span></div></div>
+        <div class="plan-player out" data-info="${s.out.player_id}"><img src="${shirtUrl(outTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.out.name)}</strong><span>${outTeam.team_short} · ${s.out.pick_score == null ? `est. ${Math.round(provisionalScore(s.out))} (provisional)` : scoreText(s.out)} · <b>${gwLabel()}: ${gwPoints(s.out)}</b></span></div></div>
         <div class="plan-arrow">→</div>
-        <div class="plan-player" data-info="${s.in.player_id}" data-info-slot="${s.slotId}" data-info-in="1"><img src="${shirtUrl(inTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.in.name)}</strong><span>${inTeam.team_short} · ${scoreText(s.in)}</span></div></div>
+        <div class="plan-player" data-info="${s.in.player_id}" data-info-slot="${s.slotId}" data-info-in="1"><img src="${shirtUrl(inTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.in.name)}</strong><span>${inTeam.team_short} · ${scoreText(s.in)} · <b>${gwLabel()}: ${gwPoints(s.in)}</b></span></div></div>
         <div class="plan-money">£${s.in.price.toFixed(1)}m<span>(${sign}${priceDiff.toFixed(1)})</span></div>
         <div class="plan-gain">+${Math.round(s.gain)}</div>
         <button class="swap" data-plan-swap="${s.slotId}" data-plan-in="${s.in.player_id}">Swap</button>
@@ -268,6 +271,7 @@ function spotHtml(slot) {
       ${armbandHtml(player.player_id)}
       <img class="shirt" src="${shirtUrl(team.team_code)}" alt="${team.team_short} shirt">
       <div class="name">${escapeHtml(player.name)}</div>
+      <div class="pts">${gwLabel()}: ${gwPoints(player)}</div>
       <div class="info ${fixture ? fixture.level : ""}">${fixture ? fixture.text : team.team_short}</div>
     </div>`;
 }
@@ -359,6 +363,8 @@ function openDetail(slotId, position) {
         <div class="fact"><div class="label">Price</div><div class="value">£${player.price.toFixed(1)}m</div></div>
         <div class="fact"><div class="label">Pick Score</div><div class="value">${scoreText(player)}</div></div>
         <div class="fact"><div class="label">Total points</div><div class="value">${player.total_points}</div></div>
+        <div class="fact"><div class="label">${gwLabel()} points</div><div class="value">${player.last_gw_points ?? 0}</div></div>
+        <div class="fact"><div class="label">Points per game</div><div class="value">${ppgText(player)}</div></div>
         <div class="fact"><div class="label">Status</div><div class="value">${availability}</div></div>
         <div class="fact"><div class="label">Budget for swap</div><div class="value">£${budgetForSlot.toFixed(1)}m</div></div>
       </div>
@@ -411,6 +417,8 @@ function openPlayerInfo(playerId, swapSlot) {
         <div class="fact"><div class="label">Price</div><div class="value">£${player.price.toFixed(1)}m</div></div>
         <div class="fact"><div class="label">Pick Score</div><div class="value">${scoreText(player)}</div></div>
         <div class="fact"><div class="label">Total points</div><div class="value">${player.total_points}</div></div>
+        <div class="fact"><div class="label">${gwLabel()} points</div><div class="value">${player.last_gw_points ?? 0}</div></div>
+        <div class="fact"><div class="label">Points per game</div><div class="value">${ppgText(player)}</div></div>
         <div class="fact"><div class="label">Status</div><div class="value">${availability}</div></div>
       </div>
     </div>

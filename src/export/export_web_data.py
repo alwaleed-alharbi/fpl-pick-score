@@ -15,6 +15,16 @@ def rows_as_dicts(con, sql):
     return [dict(zip(names, row)) for row in cursor.fetchall()]
 
 
+def current_gameweek():
+    """The gameweek that the last_gw_points column belongs to (from the newest raw file)."""
+    files = sorted((ROOT / "data" / "raw").glob("bootstrap_static_*.json"))
+    if not files:
+        return None
+    events = json.loads(files[-1].read_text(encoding="utf-8"))["events"]
+    current = [e["id"] for e in events if e["is_current"]]
+    return current[0] if current else None
+
+
 def main():
     con = duckdb.connect(str(DB_PATH), read_only=True)
 
@@ -29,7 +39,7 @@ def main():
     players = rows_as_dicts(
         con,
         "SELECT p.player_id, p.player_code, p.team_id, p.position, p.player AS name, "
-        "p.price, p.total_points, p.status, "
+        "p.price, p.total_points, p.points_per_game, p.last_gw_points, p.status, "
         "COALESCE(p.chance_next_round, 100) / 100.0 AS availability, "
         "s.raw_score, s.pick_score "
         "FROM players p LEFT JOIN pick_scores s ON s.player_id = p.player_id "
@@ -52,6 +62,7 @@ def main():
 
     data = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "last_gameweek": current_gameweek(),
         "teams": teams,
         "players": players,
     }

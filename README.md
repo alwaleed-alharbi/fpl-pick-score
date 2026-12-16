@@ -9,7 +9,8 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 1. **Ingest:** pull raw data from the official FPL API
 2. **Transform:** clean it into SQL tables (DuckDB locally, Databricks later)
 3. **Score:** calculate a Pick Score weighted differently for GKP, DEF, MID and FWD
-4. **Display:** a website with your team on a pitch, player cards, compare, transfer planner and league ranks
+4. **News:** collect press conferences, injury updates and leaks from open sources and label how reliable each one is
+5. **Display:** a website with your team on a pitch, player cards, compare, transfer planner, league ranks and a News page
 
 ## Project structure
 | Folder | Purpose |
@@ -23,7 +24,11 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 | `tests` | Automated tests |
 | `app` and `.streamlit` | First Streamlit data explorer |
 | `src/export` | Writes the data the website reads (`web/data/players.json`) |
-| `src/server` | Small local server for the website and the FPL team import |
+| `src/server` | Small local server for the website and the FPL team import (`--lan` opens it on your phone over Wi-Fi) |
+| `src/news` | Collects news from open sources and labels its reliability (`web/data/news.json`) |
+| `src/pipeline` | One command that runs the whole data pipeline |
+| `worker` | Cloudflare Worker for importing a Team ID when the site is online |
+| `.github/workflows` | Daily data refresh and website publishing |
 | `web` | The website (HTML, CSS, JavaScript) |
 
 ## How to run
@@ -52,6 +57,8 @@ Or run all four steps at once:
 ```bash
 python src/pipeline/run_pipeline.py
 ```
+
+The News page data comes from `python src/news/collect_news.py` (it also runs as the last step of the pipeline).
 
 The same script runs automatically every day at 03:00 UTC through GitHub Actions (`.github/workflows/daily-refresh.yml`) and commits the fresh `web/data/players.json`. The website shows a "Data last updated" time at the bottom.
 
@@ -94,6 +101,19 @@ The result, times 100, is the raw score. It is then multiplied by the player's *
 The weights are a reasoned first estimate. The SQL is in `sql/pick_score_v2.sql`.
 
 
+## How the News page works
+The daily job reads **open sources only**: the official FPL `news` field, BBC Sport, Sky Sports and The Guardian (RSS feeds) and the r/FantasyPL subreddit. X (Twitter) and Instagram are not used because they block automatic reading.
+
+Each item is matched to players and teams, sorted into **Injuries**, **Press conferences** or **Leaks and rumours**, and given a label:
+
+| Label | Meaning |
+|---|---|
+| **Confirmed** | Official FPL data, or an outlet's story that another source also reports |
+| **Likely** | One established news outlet |
+| **Unverified** | Rumour wording ("reportedly", "linked", "could") or a community post |
+
+The label is a rule-based score (source trust, plus one if another source agrees, minus one for rumour wording). It is **not a fact check**, so treat leaks with care. Every card shows the reason for its label.
+
 ## Data limits
 The official FPL API does not provide some stats we would like, such as **chances created** and **duels won**. We use stand-ins: `creativity` (FPL's own index) for chances created and `defensive_contribution` for duels won.
 
@@ -106,5 +126,7 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ Daily auto-refresh with GitHub Actions
 - ✅ Your team name replaces "My Team" after import, and your team is remembered in the browser (with a "Forget my team" button)
 - ✅ Mobile layout: works on phone-sized screens
-- ⏳ Next: putting the site online
-- 🔜 Milestone 5: news and press-conference signals
+- ✅ News page: press conferences, injuries and leaks from open sources, each marked Confirmed, Likely or Unverified (rule-based, not a fact check)
+- ✅ Professional redesign: app bar, type system, colour-coded Pick Score badges
+- ⏳ Next: putting the site online for free (GitHub Pages and a Cloudflare Worker for Team ID import)
+- 🔜 Later: smarter news matching and short summaries

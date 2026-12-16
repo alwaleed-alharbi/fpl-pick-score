@@ -36,6 +36,7 @@ const pickerTitle = $("pickerTitle");
 const detailOverlay = $("detailOverlay");
 const detailBody = $("detailBody");
 const detailTitle = $("detailTitle");
+const plannerElement = $("planner");
 
 // ---------- state ----------
 let data = null;
@@ -106,6 +107,73 @@ function nextFixture(team) {
   return { text: `${opponent.team_short} (${fixture.home ? "H" : "A"})`, level };
 }
 
+// ---------- transfer planner ----------
+const EASE = { 1: 1.2, 2: 1.1, 3: 1.0, 4: 0.9, 5: 0.8 };
+
+// how good a player looks for the next 3 games: Pick Score x fixture ease x availability
+function outlook(player) {
+  const fixtures = teamsById[player.team_id].fixtures.slice(0, 3);
+  const ease = fixtures.length
+    ? fixtures.reduce((sum, f) => sum + EASE[f.diff] * (f.home ? 1.03 : 1), 0) / fixtures.length
+    : 1;
+  return (player.pick_score ?? 0) * ease * (player.availability ?? 1);
+}
+
+function plannerSuggestions() {
+  const suggestions = [];
+  for (const slot of allSlots()) {
+    const current = playersById[squad[slot.id]];
+    if (!current) continue;
+    const others = Object.entries(squad).filter(([id]) => id !== slot.id).map(([, pid]) => playersById[pid]).filter(Boolean);
+    const taken = new Set(others.map((p) => p.player_id));
+    const teamCounts = {};
+    others.forEach((p) => { teamCounts[p.team_id] = (teamCounts[p.team_id] || 0) + 1; });
+    const budget = BUDGET - others.reduce((sum, p) => sum + p.price, 0);
+
+    let best = null;
+    for (const candidate of data.players) {
+      if (candidate.position !== current.position || taken.has(candidate.player_id)) continue;
+      if (candidate.pick_score == null || candidate.price > budget) continue;
+      if ((teamCounts[candidate.team_id] || 0) >= 3) continue;
+      if (!best || outlook(candidate) > outlook(best)) best = candidate;
+    }
+    if (!best) continue;
+    const gain = outlook(best) - outlook(current);
+    if (gain >= 3) suggestions.push({ slotId: slot.id, out: current, in: best, gain });
+  }
+  return suggestions.sort((a, b) => b.gain - a.gain).slice(0, 5);
+}
+
+function renderPlanner() {
+  const picked = allSlots().filter((s) => squad[s.id]).length;
+  if (picked < 15) {
+    plannerElement.innerHTML = `<h2>Transfer planner</h2><div class="none">Fill all 15 spots (or import your team) to see suggested swaps.</div>`;
+    return;
+  }
+  const suggestions = plannerSuggestions();
+  const rows = suggestions
+    .map((s) => {
+      const outTeam = teamsById[s.out.team_id];
+      const inTeam = teamsById[s.in.team_id];
+      const priceDiff = s.in.price - s.out.price;
+      const sign = priceDiff > 0 ? "+" : "";
+      return `
+      <div class="plan-row">
+        <div class="plan-player out"><img src="${shirtUrl(outTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.out.name)}</strong><span>${outTeam.team_short} · ${scoreText(s.out)}</span></div></div>
+        <div class="plan-arrow">→</div>
+        <div class="plan-player"><img src="${shirtUrl(inTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.in.name)}</strong><span>${inTeam.team_short} · ${scoreText(s.in)}</span></div></div>
+        <div class="plan-money">£${s.in.price.toFixed(1)}m<span>(${sign}${priceDiff.toFixed(1)})</span></div>
+        <div class="plan-gain">+${Math.round(s.gain)}</div>
+        <button class="swap" data-plan-swap="${s.slotId}" data-plan-in="${s.in.player_id}">Swap</button>
+      </div>`;
+    })
+    .join("");
+  plannerElement.innerHTML = `
+    <h2>Transfer planner</h2>
+    <p class="plan-note">Best swaps for your next 3 games, using Pick Score, fixtures and availability. Budget and the 3-players-per-club rule are respected.</p>
+    ${rows || `<div class="none">Your squad looks strong. No swap is clearly better right now.</div>`}`;
+}
+
 // ---------- captain and vice-captain ----------
 function ensureCaptainsValid() {
   const inSquad = new Set(Object.values(squad));
@@ -173,6 +241,7 @@ function render() {
     .join("");
   benchElement.innerHTML = bench.map(spotHtml).join("");
   renderStats([...rows.flat(), ...bench]);
+  renderPlanner();
 }
 
 function captainCardHtml() {
@@ -555,6 +624,13 @@ function setupEvents() {
       closeDetail();
       openPicker(slot, position);
     }
+  });
+  plannerElement.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-plan-swap]");
+    if (!button) return;
+    squad[button.dataset.planSwap] = Number(button.dataset.planIn);
+    save();
+    render();
   });
   statsElement.addEventListener("click", (event) => {
     if (!event.target.closest("[data-apply-captain]")) return;

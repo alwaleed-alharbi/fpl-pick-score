@@ -48,6 +48,8 @@ let activeSlot = null;
 let activePosition = null;
 let detailSlot = null;
 let detailPosition = null;
+let captainId = saved.captain ?? null;
+let viceId = saved.vice ?? null;
 
 function readJson(key, fallback) {
   try {
@@ -61,7 +63,13 @@ function readJson(key, fallback) {
 function save() {
   localStorage.setItem(
     SAVE_KEY,
-    JSON.stringify({ formation: formationSelect.value, squad, teamId: $("teamId").value })
+    JSON.stringify({
+      formation: formationSelect.value,
+      squad,
+      teamId: $("teamId").value,
+      captain: captainId,
+      vice: viceId,
+    })
   );
 }
 
@@ -98,6 +106,44 @@ function nextFixture(team) {
   return { text: `${opponent.team_short} (${fixture.home ? "H" : "A"})`, level };
 }
 
+// ---------- captain and vice-captain ----------
+function ensureCaptainsValid() {
+  const inSquad = new Set(Object.values(squad));
+  if (captainId !== null && !inSquad.has(captainId)) captainId = null;
+  if (viceId !== null && !inSquad.has(viceId)) viceId = null;
+}
+
+function setCaptain(id) {
+  if (viceId === id) viceId = null;
+  captainId = captainId === id ? null : id;
+}
+
+function setVice(id) {
+  if (captainId === id) captainId = null;
+  viceId = viceId === id ? null : id;
+}
+
+// a simple captain score: Pick Score, nudged by how easy the next game is
+function captainScore(player) {
+  const fixture = teamsById[player.team_id].fixtures[0];
+  const ease = fixture ? { 1: 1.2, 2: 1.1, 3: 1.0, 4: 0.9, 5: 0.8 }[fixture.diff] : 1;
+  const home = fixture && fixture.home ? 1.05 : 1;
+  return (player.pick_score ?? 0) * ease * home * (player.availability ?? 1);
+}
+
+function suggestedCaptains() {
+  const starters = visibleSlots().rows.flat()
+    .map((s) => playersById[squad[s.id]])
+    .filter((p) => p && p.pick_score != null);
+  return starters.sort((a, b) => captainScore(b) - captainScore(a)).slice(0, 2);
+}
+
+function armbandHtml(playerId) {
+  if (playerId === captainId) return `<span class="armband">C</span>`;
+  if (playerId === viceId) return `<span class="armband vice">V</span>`;
+  return "";
+}
+
 function spotHtml(slot) {
   const player = playersById[squad[slot.id]];
   if (!player) {
@@ -112,6 +158,7 @@ function spotHtml(slot) {
     <div class="spot" data-slot="${slot.id}" data-position="${slot.position}">
       <button class="remove" data-remove="${slot.id}" aria-label="Remove ${escapeHtml(player.name)}">&times;</button>
       <span class="score">${scoreText(player)}</span>
+      ${armbandHtml(player.player_id)}
       <img class="shirt" src="${shirtUrl(team.team_code)}" alt="${team.team_short} shirt">
       <div class="name">${escapeHtml(player.name)}</div>
       <div class="info ${fixture ? fixture.level : ""}">${fixture ? fixture.text : team.team_short}</div>
@@ -119,12 +166,29 @@ function spotHtml(slot) {
 }
 
 function render() {
+  ensureCaptainsValid();
   const { rows, bench } = visibleSlots();
   pitchElement.innerHTML = rows
     .map((row) => `<div class="row">${row.map(spotHtml).join("")}</div>`)
     .join("");
   benchElement.innerHTML = bench.map(spotHtml).join("");
   renderStats([...rows.flat(), ...bench]);
+}
+
+function captainCardHtml() {
+  const [first, second] = suggestedCaptains();
+  if (!first) {
+    return `<div class="stat"><div class="label">Best captain</div><div class="value small">Pick starters first</div></div>`;
+  }
+  const fixture = nextFixture(teamsById[first.team_id]);
+  const backup = second ? `<div class="sub">Vice: ${escapeHtml(second.name)}</div>` : "";
+  return `
+    <div class="stat captain-card">
+      <div class="label">Best captain</div>
+      <div class="value small">${escapeHtml(first.name)}${fixture ? ` <span class="sub">${fixture.text}</span>` : ""}</div>
+      ${backup}
+      <button class="swap tiny" data-apply-captain="1">Use suggestion</button>
+    </div>`;
 }
 
 function renderStats(slots) {
@@ -139,7 +203,8 @@ function renderStats(slots) {
     <div class="stat"><div class="label">Players</div><div class="value">${picked.length}/15</div></div>
     <div class="stat"><div class="label">Budget left</div><div class="value ${left < 0 ? "over" : ""}">£${left.toFixed(1)}m</div></div>
     <div class="stat"><div class="label">Spent</div><div class="value">£${spent.toFixed(1)}m</div></div>
-    <div class="stat"><div class="label">Avg Pick Score</div><div class="value">${average}</div></div>`;
+    <div class="stat"><div class="label">Avg Pick Score</div><div class="value">${average}</div></div>
+    ${captainCardHtml()}`;
 }
 
 // ---------- player card with compare ----------
@@ -212,6 +277,10 @@ function openDetail(slotId, position) {
             .join("")
         : `<div class="none">No better player fits your budget. This pick looks strong.</div>`
     }
+    <div class="captain-buttons">
+      <button class="secondary ${player.player_id === captainId ? "on" : ""}" data-captain="${player.player_id}">${player.player_id === captainId ? "Captain ✓" : "Make captain"}</button>
+      <button class="secondary ${player.player_id === viceId ? "on" : ""}" data-vice="${player.player_id}">${player.player_id === viceId ? "Vice-captain ✓" : "Make vice-captain"}</button>
+    </div>
     <button class="secondary" data-change="1">Choose another player</button>`;
   detailOverlay.hidden = false;
 }
@@ -326,6 +395,10 @@ function applyImport(result) {
 
   if (FORMATIONS[formation]) formationSelect.value = formation;
   squad = next;
+  const captainPick = result.picks.find((pick) => pick.captain);
+  const vicePick = result.picks.find((pick) => pick.vice);
+  captainId = captainPick ? captainPick.player_id : null;
+  viceId = vicePick ? vicePick.player_id : null;
   imported = result;
   localStorage.setItem(IMPORT_KEY, JSON.stringify(result));
   save();
@@ -460,12 +533,36 @@ function setupEvents() {
       render();
       return;
     }
+    const captainButton = event.target.closest("[data-captain]");
+    if (captainButton) {
+      setCaptain(Number(captainButton.dataset.captain));
+      save();
+      closeDetail();
+      render();
+      return;
+    }
+    const viceButton = event.target.closest("[data-vice]");
+    if (viceButton) {
+      setVice(Number(viceButton.dataset.vice));
+      save();
+      closeDetail();
+      render();
+      return;
+    }
     if (event.target.closest("[data-change]")) {
       const slot = detailSlot;
       const position = detailPosition;
       closeDetail();
       openPicker(slot, position);
     }
+  });
+  statsElement.addEventListener("click", (event) => {
+    if (!event.target.closest("[data-apply-captain]")) return;
+    const [first, second] = suggestedCaptains();
+    if (first) captainId = first.player_id;
+    viceId = second ? second.player_id : null;
+    save();
+    render();
   });
   window.addEventListener("hashchange", showPage);
 }

@@ -240,3 +240,18 @@ button.ghost:hover { background: var(--green-dark); color: var(--white); }
 .move.same { color: #8a968f; }
 .notice { background: var(--white); border-radius: 20px; padding: 28px; text-align: center; color: #4a5a52; }
 .notice a { color: var(--green-dark); font-weight: 800; }
+
+/* captain */
+.armband {
+  position: absolute; top: 30px; left: 8px; width: 24px; height: 24px; border-radius: 50%;
+  background: #f4d03f; color: #0b3d2e; font-weight: 900; font-size: 0.8rem;
+  display: flex; align-items: center; justify-content: center; border: 2px solid var(--white);
+  z-index: 2;
+}
+.armband.vice { background: var(--white); }
+.stat .value.small { font-size: 1.05rem; line-height: 1.25; }
+.stat .sub { font-size: 0.75rem; font-weight: 700; color: #4a5a52; }
+.captain-card .swap.tiny { margin-top: 8px; padding: 5px 12px; font-size: 0.75rem; }
+.captain-buttons { display: flex; gap: 8px; }
+.captain-buttons .secondary { margin-top: 12px; }
+.secondary.on { background: var(--green-dark); color: var(--white); }

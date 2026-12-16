@@ -9,7 +9,7 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 1. **Ingest:** pull raw data from the official FPL API
 2. **Transform:** clean it into SQL tables (DuckDB locally, Databricks later)
 3. **Score:** calculate a Pick Score weighted differently for GKP, DEF, MID and FWD
-4. **Display:** show results in a Streamlit dashboard
+4. **Display:** a website with your team on a pitch, player cards, compare, transfer planner and league ranks
 
 ## Project structure
 | Folder | Purpose |
@@ -21,7 +21,10 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 | `src/scoring` | Pick Score logic |
 | `sql` | SQL queries |
 | `tests` | Automated tests |
-| `app` | Streamlit dashboard |
+| `app` and `.streamlit` | First Streamlit data explorer |
+| `src/export` | Writes the data the website reads (`web/data/players.json`) |
+| `src/server` | Small local server for the website and the FPL team import |
+| `web` | The website (HTML, CSS, JavaScript) |
 
 ## How to run
 Requires Git and Python 3.
@@ -40,8 +43,17 @@ Then run the pipeline in order:
 python src/ingestion/fetch_fpl.py          # download raw data from the FPL API
 python src/transform/load_duckdb.py        # build the cleaned tables
 python src/scoring/build_pick_scores.py    # build the pick_scores table
+python src/export/export_web_data.py       # write the data file for the website
 python -m pytest -v                        # check the score rules
 ```
+
+Then start the website and open <http://localhost:8000>:
+
+```bash
+python src/server/serve.py
+```
+
+To import your own team, enter your FPL Team ID (the number after `entry/` in the address of your Points page on the FPL site). No password is ever needed.
 
 
 ## Tech stack 
@@ -50,35 +62,38 @@ Python · SQL · DuckDB · Databricks · Streamlit
 ## How the Pick Score works
 Each player is ranked only against players in the **same position**, so a defender is never compared with a forward. Players with 450 minutes or fewer are not scored yet.
 
-Three stats are turned into percentiles (0 = worst in the position, 1 = best):
+Each stat is turned into a percentile (0 = worst in the position, 1 = best):
 - **Points per 90 minutes**
 - **Attacking threat:** (xG + xA) per 90 minutes
 - **Value:** points per £m
+- **Form:** FPL's own recent-form figure
+- **Fixtures:** how easy the team's next 5 games are
+- **Creativity** per 90 minutes (stands in for chances created)
+- **Defensive contribution** per 90 minutes (stands in for duels won)
+- **Clean sheets** per 90 minutes
 
 The percentiles are blended with weights that depend on the position:
 
-| Position | Points/90 | xG+xA per 90 | Value |
-|---|---|---|---|
-| GKP | 50% | 0% | 50% |
-| DEF | 40% | 20% | 40% |
-| MID | 40% | 40% | 20% |
-| FWD | 40% | 50% | 10% |
+| Position | Points/90 | xG+xA | Value | Form | Fixtures | Creativity | Defence | Clean sheets |
+|---|---|---|---|---|---|---|---|---|
+| GKP | 30% | 0% | 20% | 20% | 15% | 0% | 0% | 15% |
+| DEF | 25% | 10% | 15% | 20% | 10% | 0% | 20% | 0% |
+| MID | 20% | 25% | 10% | 20% | 10% | 15% | 0% | 0% |
+| FWD | 20% | 30% | 5% | 20% | 10% | 15% | 0% | 0% |
 
 The result, times 100, is the raw score. It is then multiplied by the player's **availability** (`chance_next_round / 100`, with no flag counting as 100%), so an injured player scores 0 and a 50% doubt halves the score.
 
-The weights are a first estimate and will be tuned later.
+The weights are a reasoned first estimate. The SQL is in `sql/pick_score_v2.sql`.
 
 
 ## Data limits
-The official FPL API does not provide some stats we would like, such as **chances created** and **duels won**. Planned stand-ins for a later version of the score:
-- `creativity` (FPL's own index) in place of chances created
-- `tackles` and `cbi` (clearances, blocks, interceptions) in place of duels won
-
-The current score only uses points, xG, xA, price and availability.
+The official FPL API does not provide some stats we would like, such as **chances created** and **duels won**. We use stand-ins: `creativity` (FPL's own index) for chances created and `defensive_contribution` for duels won.
 
 ## Status
 - ✅ Milestone 1: repo setup and raw FPL API ingestion
 - ✅ Milestone 2: cleaned DuckDB tables
 - ✅ Milestone 3: position-aware Pick Score, with automated tests
-- ⏳ Milestone 4: Databricks pipeline and Streamlit dashboard
+- ✅ Website: team on a pitch, player cards, compare and swap, captain picks, transfer planner, FPL team import and league ranks
+- ✅ Pick Score v2: form, fixtures, creativity and defence
+- ⏳ Next: daily auto-refresh, mobile layout, putting the site online
 - 🔜 Milestone 5: news and press-conference signals

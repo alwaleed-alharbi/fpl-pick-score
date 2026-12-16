@@ -369,3 +369,24 @@ img { max-width: 100%; }
   .bench { padding: 14px 2px 18px; }
   .bench-row { justify-content: space-evenly; }
 }
+
+/* Planner: tappable players */
+.plan-player[data-info] { cursor: pointer; border-radius: 12px; padding: 4px 6px; transition: background 0.12s ease; }
+.plan-player[data-info]:hover { background: var(--cream); }
+.swap.wide { width: 100%; margin-top: 16px; padding: 12px 16px; }
+
+/* Buttons: one consistent size and shape */
+.import-form { align-items: center; }
+.import-form input, .import-form button {
+  height: 46px; box-sizing: border-box; font-size: 0.95rem; font-weight: 800; border-radius: 999px;
+  padding: 0 22px; line-height: 1; margin: 0; display: inline-flex; align-items: center; justify-content: center;
+}
+.import-form input { font-weight: 600; width: 170px; }
+.import-form .secondary { margin-top: 0; white-space: nowrap; }
+.import-form .swap { min-width: 96px; }
+@media (max-width: 700px) {
+  .import-form { flex-wrap: wrap; }
+  .import-form input { flex: 1 1 100%; width: 100%; }
+  .import-form button { flex: 1; height: 48px; }
+}
+.import-form [hidden] { display: none; }

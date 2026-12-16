@@ -110,13 +110,42 @@ function nextFixture(team) {
 // ---------- transfer planner ----------
 const EASE = { 1: 1.2, 2: 1.1, 3: 1.0, 4: 0.9, 5: 0.8 };
 
-// how good a player looks for the next 3 games: Pick Score x fixture ease x availability
+// Players with under 450 minutes have no Pick Score. For the planner we give them a
+// cautious provisional score: their points per £m ranked inside their position, squeezed
+// into 0-50, so they can never look better than a solid regular.
+const PROVISIONAL_MAX = 50;
+let provisionalCache = null;
+
+function provisionalScore(player) {
+  if (!provisionalCache) {
+    provisionalCache = {};
+    for (const pos of ["GKP", "DEF", "MID", "FWD"]) {
+      const group = data.players.filter((p) => p.position === pos && p.price > 0);
+      const values = group.map((p) => p.total_points / p.price).sort((a, b) => a - b);
+      for (const p of group) {
+        const v = p.total_points / p.price;
+        const below = values.filter((x) => x < v).length;
+        provisionalCache[p.player_id] = (below / Math.max(values.length - 1, 1)) * PROVISIONAL_MAX;
+      }
+    }
+  }
+  return provisionalCache[player.player_id] ?? 0;
+}
+
+function plannerScore(player) {
+  return player.pick_score ?? provisionalScore(player);
+}
+
+// how many upcoming games the planner looks at (1, 3 or 5), remembered in this page only
+let plannerWindow = 3;
+
+// how good a player looks for the next games: score x fixture ease x availability
 function outlook(player) {
-  const fixtures = teamsById[player.team_id].fixtures.slice(0, 3);
+  const fixtures = teamsById[player.team_id].fixtures.slice(0, plannerWindow);
   const ease = fixtures.length
     ? fixtures.reduce((sum, f) => sum + EASE[f.diff] * (f.home ? 1.03 : 1), 0) / fixtures.length
     : 1;
-  return (player.pick_score ?? 0) * ease * (player.availability ?? 1);
+  return plannerScore(player) * ease * (player.availability ?? 1);
 }
 
 function plannerSuggestions() {
@@ -159,7 +188,7 @@ function renderPlanner() {
       const sign = priceDiff > 0 ? "+" : "";
       return `
       <div class="plan-row">
-        <div class="plan-player out" data-info="${s.out.player_id}"><img src="${shirtUrl(outTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.out.name)}</strong><span>${outTeam.team_short} · ${scoreText(s.out)}</span></div></div>
+        <div class="plan-player out" data-info="${s.out.player_id}"><img src="${shirtUrl(outTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.out.name)}</strong><span>${outTeam.team_short} · ${s.out.pick_score == null ? `est. ${Math.round(provisionalScore(s.out))} (provisional)` : scoreText(s.out)}</span></div></div>
         <div class="plan-arrow">→</div>
         <div class="plan-player" data-info="${s.in.player_id}" data-info-slot="${s.slotId}" data-info-in="1"><img src="${shirtUrl(inTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.in.name)}</strong><span>${inTeam.team_short} · ${scoreText(s.in)}</span></div></div>
         <div class="plan-money">£${s.in.price.toFixed(1)}m<span>(${sign}${priceDiff.toFixed(1)})</span></div>
@@ -170,7 +199,10 @@ function renderPlanner() {
     .join("");
   plannerElement.innerHTML = `
     <h2>Transfer planner</h2>
-    <p class="plan-note">Best swaps for your next 3 games, using Pick Score, fixtures and availability. Budget and the 3-players-per-club rule are respected.</p>
+    <div class="plan-window" role="group" aria-label="Planning window">
+      ${[1, 3, 5].map((n) => `<button type="button" class="${n === plannerWindow ? "active" : ""}" data-plan-window="${n}">Next ${n} ${n === 1 ? "game" : "games"}</button>`).join("")}
+    </div>
+    <p class="plan-note">Best swaps for your next ${plannerWindow} ${plannerWindow === 1 ? "game" : "games"}, using Pick Score, fixtures and availability. Budget and the 3-players-per-club rule are respected. Players with too few minutes have no Pick Score, so they get a cautious provisional estimate (marked "est.") to avoid fake big gains.</p>
     ${rows || `<div class="none">Your squad looks strong. No swap is clearly better right now.</div>`}`;
 }
 
@@ -827,6 +859,12 @@ function setupEvents() {
     if (mention) openPlayerInfo(Number(mention.dataset.newsPlayer), null);
   });
   plannerElement.addEventListener("click", (event) => {
+    const windowButton = event.target.closest("[data-plan-window]");
+    if (windowButton) {
+      plannerWindow = Number(windowButton.dataset.planWindow);
+      renderPlanner();
+      return;
+    }
     const info = event.target.closest("[data-info]");
     if (info && !event.target.closest("[data-plan-swap]")) {
       openPlayerInfo(Number(info.dataset.info), info.dataset.infoIn ? info.dataset.infoSlot : null);

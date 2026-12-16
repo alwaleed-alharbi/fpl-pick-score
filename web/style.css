@@ -309,6 +309,9 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
   padding: 22px 24px; box-shadow: var(--shadow-1);
 }
 .planner h2 { margin: 0 0 2px; font-family: var(--font-display); font-size: 1.8rem; font-weight: 800; text-transform: uppercase; color: var(--brand); }
+.plan-window { display: flex; gap: 6px; margin: 0 0 10px; flex-wrap: wrap; }
+.plan-window button { border: 1px solid var(--line); background: #fff; color: var(--brand); border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer; }
+.plan-window button.active { background: var(--brand); color: #fff; border-color: var(--brand); }
 .plan-note { margin: 0 0 12px; color: var(--muted); font-size: 0.85rem; }
 .plan-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .plan-player {

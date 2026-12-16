@@ -13,6 +13,7 @@ import hashlib
 import html
 import json
 import re
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -32,7 +33,16 @@ SOURCES = [
     {"name": "Sky Sports", "kind": "rss", "url": "https://www.skysports.com/rss/12040", "trust": 2},
     {"name": "The Guardian", "kind": "rss", "url": "https://www.theguardian.com/football/rss", "trust": 2},
     {"name": "r/FantasyPL", "kind": "reddit", "url": "https://www.reddit.com/r/FantasyPL/hot.json?limit=60", "trust": 1},
+    # Arabic sources: written in Arabic by the outlets themselves, nothing is machine-translated
+    {"name": "الجزيرة نت", "kind": "rss", "lang": "ar", "trust": 2,
+     "url": "https://www.aljazeera.net/aljazeerarss/a7c186be-1baa-4bd4-9d80-a84db769f779/73d0e1b4-532f-45ef-b135-bfdff8b8cab9"},
+    {"name": "BBC عربي", "kind": "rss", "lang": "ar", "trust": 2, "url": "https://feeds.bbci.co.uk/arabic/rss.xml"},
+    {"name": "أخبار الدوري الإنجليزي", "kind": "rss", "lang": "ar", "aggregator": True, "trust": 1,
+     "url": "https://news.google.com/rss/search?q=" + urllib.parse.quote("الدوري الإنجليزي الممتاز when:2d") + "&hl=ar&gl=EG&ceid=EG:ar"},
 ]
+
+# Publishers inside an aggregator feed that count as established outlets
+KNOWN_OUTLETS = ["aljazeera", "الجزيرة", "bbc", "سكاي نيوز", "العربية", "الشرق", "bein", "بي إن", "كووورة", "kooora", "goal", "جول", "reuters", "رويترز"]
 
 CATEGORY_WORDS = {
     "injury": [
@@ -69,6 +79,72 @@ TEAM_ALIASES = {
     "Ipswich Town": ["ipswich"],
     "Coventry City": ["coventry"],
 }
+
+
+# ---------- Arabic support ----------
+# Club names as Arabic outlets write them (spelling varies, so a few variants per club)
+TEAM_NAMES_AR = {
+    "Arsenal": ["ارسنال", "آرسنال", "أرسنال"],
+    "Aston Villa": ["أستون فيلا", "استون فيلا", "أستون فيلّا"],
+    "Bournemouth": ["بورنموث"],
+    "Brentford": ["برينتفورد", "برنتفورد"],
+    "Brighton": ["برايتون", "برايتن"],
+    "Chelsea": ["تشيلسي", "تشلسي"],
+    "Coventry City": ["كوفنتري"],
+    "Crystal Palace": ["كريستال بالاس"],
+    "Everton": ["إيفرتون", "ايفرتون", "إفرتون"],
+    "Fulham": ["فولهام", "فولام"],
+    "Hull City": ["هال سيتي"],
+    "Ipswich Town": ["إيبسويتش", "ايبسويتش", "إبسويتش"],
+    "Leeds": ["ليدز"],
+    "Liverpool": ["ليفربول"],
+    "Man City": ["مانشستر سيتي", "مان سيتي"],
+    "Man Utd": ["مانشستر يونايتد", "مان يونايتد"],
+    "Newcastle": ["نيوكاسل"],
+    "Nott'm Forest": ["نوتنغهام فورست", "نوتينغهام فورست", "نوتنجهام فورست", "نوتينجهام فورست"],
+    "Spurs": ["توتنهام", "توتنام"],
+    "Sunderland": ["سندرلاند", "سندرلند"],
+}
+CATEGORY_WORDS_AR = {
+    "injury": ["إصابة", "اصابة", "إصابات", "مصاب", "يغيب", "غياب", "إيقاف", "ايقاف", "عقوبة", "عودة", "جاهزية", "غير جاهز", "الشكوك", "فحوص", "جراحة", "تعافي"],
+    "press": ["مؤتمر صحفي", "المؤتمر الصحفي", "تصريحات", "صرح", "قال المدرب", "المدير الفني", "أكد المدرب", "كشف المدرب"],
+    "leak": ["تقارير", "شائعات", "يقترب", "صفقة", "انتقال", "مفاوضات", "يرغب", "عرض", "بحسب مصادر", "حسب مصادر", "تشكيلة", "قائمة"],
+}
+RUMOUR_WORDS_AR = ["تقارير", "شائعات", "يقترب", "مفاوضات", "مصادر", "ربما", "قد يرحل", "يرغب", "بحسب"]
+_AR_TRANSLATION = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ؤ": "و", "ئ": "ي", "ة": "ه"})
+
+
+def normalize_ar(text):
+    """Make spelling variants comparable: remove diacritics, unify alef, ya and ta marbuta."""
+    text = re.sub("[\u064B-\u065F\u0640]", "", text or "")
+    return text.translate(_AR_TRANSLATION)
+
+
+def is_arabic(text):
+    return len(re.findall("[\u0600-\u06FF]", text or "")) > 5
+
+
+def classify_ar(text):
+    normalized = normalize_ar(text)
+    for category in ("injury", "press", "leak"):
+        if any(normalize_ar(word) in normalized for word in CATEGORY_WORDS_AR[category]):
+            return category
+    return None
+
+
+def is_rumour_ar(text):
+    normalized = normalize_ar(text)
+    return any(normalize_ar(word) in normalized for word in RUMOUR_WORDS_AR)
+
+
+def find_teams_ar(text, teams):
+    normalized = normalize_ar(text)
+    found = []
+    for team in teams:
+        names = TEAM_NAMES_AR.get(team["name"], [])
+        if any(normalize_ar(name) in normalized for name in names):
+            found.append(team["id"])
+    return found
 
 
 # ---------- small helpers ----------
@@ -156,14 +232,18 @@ def explain(item, corroborating_sources):
 
 def apply_reliability(items):
     """Label every item. Corroboration = another source reports the same player and category."""
+    def keys(item):
+        about = [("p", pid) for pid in item["players"]] or [("t", tid) for tid in item.get("teams", [])]
+        return [(item.get("lang", "en"), kind, ident, item["category"]) for kind, ident in about]
+
     index = {}
     for item in items:
-        for pid in item["players"]:
-            index.setdefault((pid, item["category"]), set()).add(item["source"])
+        for key in keys(item):
+            index.setdefault(key, set()).add(item["source"])
     for item in items:
         others = set()
-        for pid in item["players"]:
-            others |= index.get((pid, item["category"]), set())
+        for key in keys(item):
+            others |= index.get(key, set())
         others.discard(item["source"])
         item["reliability"] = score_reliability(item["trust"], item["rumour"], len(others))
         item["why"] = explain(item, len(others))
@@ -171,9 +251,9 @@ def apply_reliability(items):
 
 
 # ---------- readers ----------
-def make_item(title, summary, url, source, trust, published, players, teams):
+def make_item(title, summary, url, source, trust, published, players, teams, lang="en"):
     text = f"{title}. {summary}"
-    category = classify(text)
+    category = classify_ar(text) if lang == "ar" else classify(text)
     if not category or not (players or teams):
         return None
     return {
@@ -185,13 +265,15 @@ def make_item(title, summary, url, source, trust, published, players, teams):
         "trust": trust,
         "published": published.isoformat(),
         "category": category,
-        "rumour": is_rumour(text),
+        "rumour": is_rumour_ar(text) if lang == "ar" else is_rumour(text),
+        "lang": lang,
         "players": players,
         "teams": teams,
     }
 
 
 def read_rss(source, players, teams):
+    lang = source.get("lang", "en")
     root = ET.fromstring(http_get(source["url"]))
     items = []
     for node in root.iter("item"):
@@ -201,9 +283,22 @@ def read_rss(source, players, teams):
         published = parse_date(node.findtext("pubDate") or "")
         if not (title and link and published):
             continue
-        in_teams = find_teams(f"{title} {summary}", teams)
-        in_players = find_players(f"{title} {summary}", players, in_teams)
-        item = make_item(title, summary, link, source["name"], source["trust"], published, in_players, in_teams)
+        name, trust = source["name"], source["trust"]
+        if source.get("aggregator"):  # e.g. Google News: the real publisher is in <source>
+            publisher = clean(node.findtext("source"))
+            if publisher:
+                name = publisher
+                trust = 2 if any(known in publisher.lower() for known in KNOWN_OUTLETS) else 1
+                title = re.sub(r"\s+-\s+" + re.escape(publisher) + r"$", "", title)
+            summary = ""  # Google News descriptions only repeat the headline
+        text = f"{title} {summary}"
+        if lang == "ar":
+            in_teams = find_teams_ar(text, teams)
+            in_players = []
+        else:
+            in_teams = find_teams(text, teams)
+            in_players = find_players(text, players, in_teams)
+        item = make_item(title, summary, link, name, trust, published, in_players, in_teams, lang)
         if item:
             items.append(item)
     return items
@@ -243,6 +338,7 @@ def read_fpl_news(bootstrap):
             "published": published.isoformat(),
             "category": "injury",
             "rumour": False,
+            "lang": "en",
             "players": [p["id"]],
             "teams": [p["team"]],
         })
@@ -291,7 +387,7 @@ def main():
         json.dumps({"generated_at": datetime.now(timezone.utc).isoformat(), "items": kept}),
         encoding="utf-8",
     )
-    print(f"Wrote {OUT_PATH.relative_to(ROOT)}: {len(kept)} items ({worked}/{len(SOURCES)} outside sources reachable)")
+    print(f"Wrote {OUT_PATH.relative_to(ROOT)}: {len(kept)} items ({worked}/{len(SOURCES)} outside sources reachable; Arabic items: {sum(1 for i in kept if i.get('lang') == 'ar')})")
 
 
 if __name__ == "__main__":

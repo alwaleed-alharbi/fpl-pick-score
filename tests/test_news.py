@@ -51,3 +51,36 @@ def test_corroboration_raises_label():
     assert labelled[0]["reliability"] == "confirmed"
     assert labelled[2]["reliability"] == "likely"
     assert "also reported" in labelled[0]["why"]
+
+
+# ---------- Arabic ----------
+TEAMS_AR = [{"id": 1, "name": "Arsenal"}, {"id": 2, "name": "Man City"}, {"id": 3, "name": "Liverpool"}]
+
+
+def test_arabic_classification():
+    assert cn.classify_ar("إصابة محمد صلاح تثير القلق في ليفربول") == "injury"
+    assert cn.classify_ar("غوارديولا في المؤتمر الصحفي قبل المباراة") == "press"
+    assert cn.classify_ar("تقارير: أرسنال يقترب من ضم لاعب جديد") == "leak"
+    assert cn.classify_ar("نتيجة المباراة كانت متعادلة") is None
+
+
+def test_arabic_clubs_with_spelling_variants():
+    assert cn.find_teams_ar("اصابة نجم ارسنال", TEAMS_AR) == [1]
+    assert cn.find_teams_ar("مباراة مانشستر سيتي وليفربول", TEAMS_AR) == [2, 3]
+
+
+def test_arabic_rumour_wording_lowers_reliability():
+    assert cn.is_rumour_ar("تقارير تتحدث عن صفقة")
+    assert not cn.is_rumour_ar("أعلن النادي رسميا")
+
+
+def test_arabic_items_agree_only_with_arabic_items():
+    base = {"players": [], "teams": [3], "category": "injury", "rumour": False}
+    items = [
+        dict(base, source="الجزيرة نت", trust=2, lang="ar"),
+        dict(base, source="BBC عربي", trust=2, lang="ar"),
+        dict(base, source="BBC Sport", trust=2, lang="en"),
+    ]
+    labelled = cn.apply_reliability(items)
+    assert labelled[0]["reliability"] == "confirmed"
+    assert labelled[2]["reliability"] == "likely"

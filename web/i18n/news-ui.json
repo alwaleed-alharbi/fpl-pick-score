@@ -1,0 +1,21 @@
+{
+  "_note": "Interface phrases of the News page. 'ar' must be written by a human translator. While an 'ar' value is empty, the English text is shown.",
+  "page_title": { "en": "News", "ar": "" },
+  "page_subtitle": { "en": "Press conferences, injury updates and leaks from open sources, each marked by how reliable it is.", "ar": "" },
+  "filter_all": { "en": "All", "ar": "" },
+  "filter_injury": { "en": "Injuries", "ar": "" },
+  "filter_press": { "en": "Press conferences", "ar": "" },
+  "filter_leak": { "en": "Leaks and rumours", "ar": "" },
+  "rel_confirmed": { "en": "Confirmed", "ar": "" },
+  "rel_likely": { "en": "Likely", "ar": "" },
+  "rel_unverified": { "en": "Unverified", "ar": "" },
+  "legend_confirmed": { "en": "Official source, or several outlets agree", "ar": "" },
+  "legend_likely": { "en": "One established news outlet", "ar": "" },
+  "legend_unverified": { "en": "Rumour wording or a community post", "ar": "" },
+  "loading": { "en": "Loading news...", "ar": "" },
+  "empty": { "en": "Nothing here yet.", "ar": "" },
+  "ago_min": { "en": "{n} min ago", "ar": "" },
+  "ago_hour": { "en": "{n} h ago", "ar": "" },
+  "ago_day": { "en": "{n} d ago", "ar": "" },
+  "footnote": { "en": "Labels are rule-based and are not a fact check.", "ar": "" }
+}

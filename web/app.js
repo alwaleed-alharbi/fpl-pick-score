@@ -587,16 +587,31 @@ function showPage() {
 
 // ---------- news page ----------
 let news = null;
+let newsUi = null;
 let newsFilter = "all";
-const NEWS_LABELS = { injury: "Injuries", press: "Press conferences", leak: "Leaks and rumours" };
-const RELIABILITY_LABELS = { confirmed: "Confirmed", likely: "Likely", unverified: "Unverified" };
+let newsLang = localStorage.getItem("fpl-pick-score-news-lang") === "ar" ? "ar" : "en";
+
+// Interface phrases come from i18n/news-ui.json. Arabic must be written by a human translator,
+// so an empty Arabic phrase falls back to English.
+function t(key, vars) {
+  const entry = (newsUi && newsUi[key]) || {};
+  let text = (newsLang === "ar" && entry.ar) || entry.en || key;
+  Object.entries(vars || {}).forEach(([name, value]) => (text = text.replace(`{${name}}`, value)));
+  return text;
+}
 
 function timeAgo(iso) {
   const minutes = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60) return t("ago_min", { n: minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  return `${Math.round(hours / 24)} d ago`;
+  if (hours < 24) return t("ago_hour", { n: hours });
+  return t("ago_day", { n: Math.round(hours / 24) });
+}
+
+function updateNewsHero() {
+  if (location.hash !== "#/news") return;
+  $("heroTitle").textContent = t("page_title");
+  $("heroText").textContent = t("page_subtitle");
 }
 
 async function renderNews() {
@@ -604,20 +619,28 @@ async function renderNews() {
   if (!news) {
     view.innerHTML = `<div class="notice">Loading news...</div>`;
     try {
-      const response = await fetch("data/news.json", { cache: "no-store" });
-      if (!response.ok) throw new Error("missing");
-      news = await response.json();
+      const [newsResponse, uiResponse] = await Promise.all([
+        fetch("data/news.json", { cache: "no-store" }),
+        fetch("i18n/news-ui.json", { cache: "no-store" }),
+      ]);
+      if (!newsResponse.ok) throw new Error("missing");
+      news = await newsResponse.json();
+      newsUi = uiResponse.ok ? await uiResponse.json() : {};
     } catch (error) {
       view.innerHTML = `<div class="notice">No news yet. Run <code>python src/news/collect_news.py</code> or wait for the daily refresh.</div>`;
       return;
     }
   }
-  const items = news.items.filter((i) => newsFilter === "all" || i.category === newsFilter);
+  updateNewsHero();
+  const rtl = newsLang === "ar";
+  const pool = news.items.filter((i) => (i.lang || "en") === newsLang);
+  const items = pool.filter((i) => newsFilter === "all" || i.category === newsFilter);
+  const categoryKey = { injury: "filter_injury", press: "filter_press", leak: "filter_leak" };
   const chips = ["all", "injury", "press", "leak"]
     .map((key) => {
-      const count = key === "all" ? news.items.length : news.items.filter((i) => i.category === key).length;
-      const label = key === "all" ? "All" : NEWS_LABELS[key];
-      return `<button class="filter-chip ${newsFilter === key ? "active" : ""}" data-news-filter="${key}">${label} <span>${count}</span></button>`;
+      const count = key === "all" ? pool.length : pool.filter((i) => i.category === key).length;
+      const label = key === "all" ? t("filter_all") : t(categoryKey[key]);
+      return `<button class="filter-chip ${newsFilter === key ? "active" : ""}" data-news-filter="${key}">${escapeHtml(label)} <span>${count}</span></button>`;
     })
     .join("");
   const cards = items
@@ -632,14 +655,14 @@ async function renderNews() {
         .map((id) => teamsById[id])
         .filter(Boolean)
         .slice(0, 3)
-        .map((t) => t.team_short)
+        .map((team) => team.team_short)
         .join(" · ");
       const link = item.url.startsWith("http") ? item.url : "#";
       return `
       <article class="news-card">
         <div class="news-top">
-          <span class="reliability ${item.reliability}" title="${escapeHtml(item.why)}">${RELIABILITY_LABELS[item.reliability]}</span>
-          <span class="news-cat">${NEWS_LABELS[item.category]}</span>
+          <span class="reliability ${item.reliability}" title="${escapeHtml(item.why)}">${escapeHtml(t("rel_" + item.reliability))}</span>
+          <span class="news-cat">${escapeHtml(t(categoryKey[item.category]))}</span>
           <span class="news-time">${timeAgo(item.published)}</span>
         </div>
         <h3><a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a></h3>
@@ -647,21 +670,27 @@ async function renderNews() {
         <div class="news-meta">
           <span class="news-source">${escapeHtml(item.source)}</span>
           ${teamsText ? `<span>${teamsText}</span>` : ""}
-          <span class="news-why">${escapeHtml(item.why)}</span>
+          ${rtl ? "" : `<span class="news-why">${escapeHtml(item.why)}</span>`}
         </div>
         ${players ? `<div class="mentions">${players}</div>` : ""}
       </article>`;
     })
     .join("");
   view.innerHTML = `
-    <div class="news-legend">
-      <div><span class="reliability confirmed">Confirmed</span><span>Official source, or several outlets agree</span></div>
-      <div><span class="reliability likely">Likely</span><span>One established news outlet</span></div>
-      <div><span class="reliability unverified">Unverified</span><span>Rumour wording or a community post</span></div>
+    <div class="lang-switch" role="group" aria-label="Language">
+      <button class="lang-btn ${rtl ? "" : "active"}" data-news-lang="en">English</button>
+      <button class="lang-btn ${rtl ? "active" : ""}" data-news-lang="ar">العربية</button>
     </div>
-    <div class="filter-row">${chips}</div>
-    ${cards || `<div class="notice">Nothing here yet.</div>`}
-    <p class="news-foot">Sources: official FPL data, BBC Sport, Sky Sports, The Guardian and r/FantasyPL. Labels are rule-based and are not a fact check.</p>`;
+    <div class="news-body ${rtl ? "news-rtl" : ""}" ${rtl ? 'dir="rtl" lang="ar"' : ""}>
+      <div class="news-legend">
+        <div><span class="reliability confirmed">${escapeHtml(t("rel_confirmed"))}</span><span>${escapeHtml(t("legend_confirmed"))}</span></div>
+        <div><span class="reliability likely">${escapeHtml(t("rel_likely"))}</span><span>${escapeHtml(t("legend_likely"))}</span></div>
+        <div><span class="reliability unverified">${escapeHtml(t("rel_unverified"))}</span><span>${escapeHtml(t("legend_unverified"))}</span></div>
+      </div>
+      <div class="filter-row">${chips}</div>
+      ${cards || `<div class="notice">${escapeHtml(t("empty"))}</div>`}
+      <p class="news-foot">${escapeHtml(t("footnote"))}</p>
+    </div>`;
 }
 
 // ---------- events ----------
@@ -780,6 +809,14 @@ function setupEvents() {
     }
   });
   $("newsView").addEventListener("click", (event) => {
+    const langButton = event.target.closest("[data-news-lang]");
+    if (langButton) {
+      newsLang = langButton.dataset.newsLang === "ar" ? "ar" : "en";
+      localStorage.setItem("fpl-pick-score-news-lang", newsLang);
+      newsFilter = "all";
+      renderNews();
+      return;
+    }
     const filter = event.target.closest("[data-news-filter]");
     if (filter) {
       newsFilter = filter.dataset.newsFilter;

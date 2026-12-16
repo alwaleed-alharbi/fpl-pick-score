@@ -7,26 +7,47 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <nav class="nav">
+    <a href="#/" id="navTeam" class="active">My Team</a>
+    <a href="#/leagues" id="navLeagues">Leagues</a>
+  </nav>
+
   <header class="hero">
-    <h1>My Team</h1>
-    <p>Build your squad, then compare players to decide your next move.</p>
+    <h1 id="heroTitle">My Team</h1>
+    <p id="heroText">Build your squad, then compare players to decide your next move.</p>
   </header>
 
   <main class="layout">
-    <section class="toolbar">
-      <label for="formation">Formation</label>
-      <select id="formation"></select>
-      <button id="clear" class="ghost">Clear squad</button>
-    </section>
+    <div id="teamView">
+      <section class="import-card">
+        <div>
+          <strong>Import my FPL team</strong>
+          <span>Enter your FPL Team ID (the number in the address of your Points page).</span>
+        </div>
+        <form id="importForm" class="import-form">
+          <input id="teamId" type="text" inputmode="numeric" placeholder="Team ID" autocomplete="off">
+          <button type="submit" class="swap">Import</button>
+        </form>
+        <div id="importStatus" class="import-status"></div>
+      </section>
 
-    <section class="stats" id="stats"></section>
+      <section class="toolbar">
+        <label for="formation">Formation</label>
+        <select id="formation"></select>
+        <button id="clear" class="ghost">Clear squad</button>
+      </section>
 
-    <section class="pitch" id="pitch"></section>
+      <section class="stats" id="stats"></section>
 
-    <section class="bench">
-      <h2>Substitutes</h2>
-      <div class="bench-row" id="bench"></div>
-    </section>
+      <section class="pitch" id="pitch"></section>
+
+      <section class="bench">
+        <h2>Substitutes</h2>
+        <div class="bench-row" id="bench"></div>
+      </section>
+    </div>
+
+    <div id="leaguesView" hidden></div>
   </main>
 
   <div class="overlay" id="overlay" hidden>

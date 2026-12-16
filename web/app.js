@@ -472,6 +472,7 @@ function applyImport(result) {
   localStorage.setItem(IMPORT_KEY, JSON.stringify(result));
   save();
   render();
+  showPage();
   setStatus(`Loaded ${result.team_name} (gameweek ${result.gameweek}). Check the Leagues page for your ranks.`, "ok");
 }
 
@@ -526,10 +527,18 @@ function showPage() {
   $("leaguesView").hidden = !onLeagues;
   $("navTeam").classList.toggle("active", !onLeagues);
   $("navLeagues").classList.toggle("active", onLeagues);
-  $("heroTitle").textContent = onLeagues ? "Leagues" : "My Team";
-  $("heroText").textContent = onLeagues
-    ? "Your rank in every league you play in."
-    : "Build your squad, then compare players to decide your next move.";
+  const teamName = imported && imported.team_name;
+  $("heroTitle").textContent = onLeagues ? "Leagues" : teamName || "My Team";
+  if (onLeagues) {
+    $("heroText").textContent = "Your rank in every league you play in.";
+  } else if (teamName) {
+    const rank = imported.overall_rank ? ` · Overall rank ${Number(imported.overall_rank).toLocaleString()}` : "";
+    $("heroText").textContent = `Managed by ${imported.manager}${rank}`;
+  } else {
+    $("heroText").textContent = "Build your squad, then compare players to decide your next move.";
+  }
+  $("navTeam").textContent = teamName || "My Team";
+  $("forgetTeam").hidden = !imported;
   if (onLeagues) renderLeagues();
 }
 
@@ -548,7 +557,22 @@ function onSlotClick(event) {
   else openPicker(spot.dataset.slot, spot.dataset.position);
 }
 
+function forgetTeam() {
+  if (!confirm("Forget your saved team? This clears your squad and imported team from this browser.")) return;
+  localStorage.removeItem(IMPORT_KEY);
+  localStorage.removeItem(SAVE_KEY);
+  imported = null;
+  squad = {};
+  captainId = null;
+  viceId = null;
+  $("teamId").value = "";
+  setStatus("", "");
+  render();
+  showPage();
+}
+
 function setupEvents() {
+  $("forgetTeam").addEventListener("click", forgetTeam);
   pitchElement.addEventListener("click", onSlotClick);
   benchElement.addEventListener("click", onSlotClick);
   formationSelect.addEventListener("change", () => {

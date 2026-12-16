@@ -159,9 +159,9 @@ function renderPlanner() {
       const sign = priceDiff > 0 ? "+" : "";
       return `
       <div class="plan-row">
-        <div class="plan-player out"><img src="${shirtUrl(outTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.out.name)}</strong><span>${outTeam.team_short} · ${scoreText(s.out)}</span></div></div>
+        <div class="plan-player out" data-info="${s.out.player_id}"><img src="${shirtUrl(outTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.out.name)}</strong><span>${outTeam.team_short} · ${scoreText(s.out)}</span></div></div>
         <div class="plan-arrow">→</div>
-        <div class="plan-player"><img src="${shirtUrl(inTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.in.name)}</strong><span>${inTeam.team_short} · ${scoreText(s.in)}</span></div></div>
+        <div class="plan-player" data-info="${s.in.player_id}" data-info-slot="${s.slotId}" data-info-in="1"><img src="${shirtUrl(inTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.in.name)}</strong><span>${inTeam.team_short} · ${scoreText(s.in)}</span></div></div>
         <div class="plan-money">£${s.in.price.toFixed(1)}m<span>(${sign}${priceDiff.toFixed(1)})</span></div>
         <div class="plan-gain">+${Math.round(s.gain)}</div>
         <button class="swap" data-plan-swap="${s.slotId}" data-plan-in="${s.in.player_id}">Swap</button>
@@ -351,6 +351,33 @@ function openDetail(slotId, position) {
       <button class="secondary ${player.player_id === viceId ? "on" : ""}" data-vice="${player.player_id}">${player.player_id === viceId ? "Vice-captain ✓" : "Make vice-captain"}</button>
     </div>
     <button class="secondary" data-change="1">Choose another player</button>`;
+  detailOverlay.hidden = false;
+}
+
+// Read-only player card, used by the Transfer planner (the player is not in a slot, or is going out)
+function openPlayerInfo(playerId, swapSlot) {
+  const player = playersById[playerId];
+  if (!player) return;
+  const team = teamsById[player.team_id];
+  const availability =
+    player.availability >= 1 ? "Available" : `${Math.round(player.availability * 100)}% chance`;
+  detailSlot = null;
+  detailTitle.textContent = player.name;
+  detailBody.innerHTML = `
+    <div class="detail-top">
+      <img class="photo" src="${photoUrl(player.player_code)}" alt="${escapeHtml(player.name)}">
+      <div class="facts">
+        <div class="fact"><div class="label">Team</div><div class="value">${team.team_short}</div></div>
+        <div class="fact"><div class="label">Position</div><div class="value">${player.position}</div></div>
+        <div class="fact"><div class="label">Price</div><div class="value">£${player.price.toFixed(1)}m</div></div>
+        <div class="fact"><div class="label">Pick Score</div><div class="value">${scoreText(player)}</div></div>
+        <div class="fact"><div class="label">Total points</div><div class="value">${player.total_points}</div></div>
+        <div class="fact"><div class="label">Status</div><div class="value">${availability}</div></div>
+      </div>
+    </div>
+    <h3>Next 5 games</h3>
+    <div class="fixtures">${fixtureChips(team)}</div>
+    ${swapSlot ? `<button class="swap wide" data-info-swap="${playerId}" data-info-swap-slot="${swapSlot}">Swap this player into my team</button>` : ""}`;
   detailOverlay.hidden = false;
 }
 
@@ -618,6 +645,14 @@ function setupEvents() {
     render();
   });
   detailBody.addEventListener("click", (event) => {
+    const infoSwap = event.target.closest("[data-info-swap]");
+    if (infoSwap) {
+      squad[infoSwap.dataset.infoSwapSlot] = Number(infoSwap.dataset.infoSwap);
+      save();
+      closeDetail();
+      render();
+      return;
+    }
     const swap = event.target.closest("[data-swap]");
     if (swap) {
       squad[detailSlot] = Number(swap.dataset.swap);
@@ -650,6 +685,11 @@ function setupEvents() {
     }
   });
   plannerElement.addEventListener("click", (event) => {
+    const info = event.target.closest("[data-info]");
+    if (info && !event.target.closest("[data-plan-swap]")) {
+      openPlayerInfo(Number(info.dataset.info), info.dataset.infoIn ? info.dataset.infoSlot : null);
+      return;
+    }
     const button = event.target.closest("[data-plan-swap]");
     if (!button) return;
     squad[button.dataset.planSwap] = Number(button.dataset.planIn);

@@ -5,6 +5,8 @@ Then open: http://localhost:8000
 """
 import json
 import re
+import socket
+import sys
 import urllib.error
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -93,6 +95,17 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    # --lan lets a phone on the same Wi-Fi open the site (use only on a network you trust)
+    lan = "--lan" in sys.argv
+    server = ThreadingHTTPServer(("0.0.0.0" if lan else "127.0.0.1", PORT), Handler)
     print(f"Serving {WEB_DIR} at http://localhost:{PORT}  (Ctrl+C to stop)")
+    if lan:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.connect(("8.8.8.8", 80))  # no data is sent; this only finds your Wi-Fi address
+            print(f"On your phone (same Wi-Fi) open: http://{probe.getsockname()[0]}:{PORT}")
+        except OSError:
+            print("Could not detect your Wi-Fi address. Find it in System Settings > Wi-Fi > Details.")
+        finally:
+            probe.close()
     server.serve_forever()

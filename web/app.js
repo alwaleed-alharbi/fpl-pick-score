@@ -421,9 +421,9 @@ async function importTeam(teamId) {
   setStatus("Loading your team...", "");
   let response;
   try {
-    response = await fetch(`/api/team/${teamId}`, { cache: "no-store" });
+    response = await fetch(`${window.TEAM_API_BASE || ""}/api/team/${teamId}`, { cache: "no-store" });
   } catch (error) {
-    setStatus("Could not reach the helper. Start the app with: python src/server/serve.py", "error");
+    setStatus("Could not reach the helper. Locally, start the app with: python src/server/serve.py", "error");
     return;
   }
   let result = null;

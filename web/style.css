@@ -424,3 +424,76 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ---------- News page ---------- */
+.news-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 0.8rem; color: var(--muted); margin-bottom: 14px; }
+.news-legend .reliability { margin-left: 6px; }
+.filter-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.filter-chip {
+  border: 1px solid var(--line); background: var(--surface); color: var(--brand); font-weight: 700; font-size: 0.85rem;
+  padding: 8px 14px; border-radius: 999px; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease;
+}
+.filter-chip span { color: var(--muted); font-weight: 600; margin-left: 4px; }
+.filter-chip:hover { border-color: var(--brand); }
+.filter-chip.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+.filter-chip.active span { color: #bfd6c9; }
+.news-card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow-1);
+  padding: 16px 18px; margin-bottom: 10px;
+}
+.news-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.78rem; }
+.news-cat { color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+.news-time { margin-left: auto; color: var(--muted); }
+.news-card h3 { margin: 8px 0 4px; font-size: 1.02rem; line-height: 1.35; }
+.news-card h3 a { color: var(--ink); text-decoration: none; }
+.news-card h3 a:hover { color: var(--brand-3); text-decoration: underline; }
+.news-card p { margin: 0 0 8px; color: var(--muted); font-size: 0.88rem; }
+.news-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.78rem; color: var(--muted); }
+.news-source { font-weight: 800; color: var(--ink); }
+.mentions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.mention {
+  border: 1px solid var(--line); background: var(--bg); color: var(--brand); font-weight: 700; font-size: 0.78rem;
+  padding: 4px 10px; border-radius: 999px; cursor: pointer;
+}
+.mention:hover { border-color: var(--brand); background: var(--tint); }
+.reliability { display: inline-block; font-weight: 800; font-size: 0.72rem; padding: 3px 10px; border-radius: 999px; letter-spacing: 0.02em; }
+.reliability.confirmed { background: #dff5e7; color: #14633b; }
+.reliability.likely { background: #fdf2c9; color: #7a5a00; }
+.reliability.unverified { background: #fde3e1; color: #a02a24; }
+.news-foot { color: var(--muted); font-size: 0.78rem; margin-top: 18px; }
+@media (max-width: 700px) {
+  .news-card { padding: 14px; }
+  .news-time { margin-left: 0; }
+  .filter-chip { min-height: 40px; }
+}
+
+/* ---------- News page: spacing fixes so nothing overlaps ---------- */
+.news-legend {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 16px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 16px;
+}
+.news-legend > div { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.news-legend .reliability { margin: 0; flex: none; }
+.news-legend span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.news-card, .news-card * { min-width: 0; }
+.news-card h3, .news-card p, .news-meta span { overflow-wrap: anywhere; }
+.news-top > * { flex: none; }
+.news-top .news-time { flex: 1 1 auto; text-align: right; }
+.news-meta { align-items: baseline; }
+.news-why { flex: 1 1 100%; }
+.filter-chip, .mention, .reliability { white-space: nowrap; flex: none; }
+.filter-row, .mentions { align-items: center; }
+
+/* ---------- Top bar: never let brand and tabs collide ---------- */
+.appbar-inner { flex-wrap: nowrap; }
+.brand { flex: none; }
+.nav { flex: 0 1 auto; min-width: 0; }
+.nav a { flex: 0 1 auto; min-width: 0; }
+@media (max-width: 560px) {
+  .brand-name { display: none; }
+  .nav { flex: 1; justify-content: space-between; }
+  .nav a { flex: 1; text-align: center; padding: 8px 6px; font-size: 0.85rem; }
+}
+@media (max-width: 700px) {
+  .news-top .news-time { flex-basis: 100%; text-align: left; }
+}

@@ -556,24 +556,112 @@ function renderLeagues() {
 
 // ---------- pages ----------
 function showPage() {
-  const onLeagues = location.hash === "#/leagues";
-  $("teamView").hidden = onLeagues;
-  $("leaguesView").hidden = !onLeagues;
-  $("navTeam").classList.toggle("active", !onLeagues);
-  $("navLeagues").classList.toggle("active", onLeagues);
+  const page = location.hash === "#/leagues" ? "leagues" : location.hash === "#/news" ? "news" : "team";
+  $("teamView").hidden = page !== "team";
+  $("leaguesView").hidden = page !== "leagues";
+  $("newsView").hidden = page !== "news";
+  $("navTeam").classList.toggle("active", page === "team");
+  $("navLeagues").classList.toggle("active", page === "leagues");
+  $("navNews").classList.toggle("active", page === "news");
   const teamName = imported && imported.team_name;
-  $("heroTitle").textContent = onLeagues ? "Leagues" : teamName || "My Team";
-  if (onLeagues) {
+  if (page === "leagues") {
+    $("heroTitle").textContent = "Leagues";
     $("heroText").textContent = "Your rank in every league you play in.";
-  } else if (teamName) {
-    const rank = imported.overall_rank ? ` · Overall rank ${Number(imported.overall_rank).toLocaleString()}` : "";
-    $("heroText").textContent = `Managed by ${imported.manager}${rank}`;
+  } else if (page === "news") {
+    $("heroTitle").textContent = "News";
+    $("heroText").textContent = "Press conferences, injury updates and leaks from open sources, each marked by how reliable it is.";
   } else {
-    $("heroText").textContent = "Build your squad, then compare players to decide your next move.";
+    $("heroTitle").textContent = teamName || "My Team";
+    if (teamName) {
+      const rank = imported.overall_rank ? ` · Overall rank ${Number(imported.overall_rank).toLocaleString()}` : "";
+      $("heroText").textContent = `Managed by ${imported.manager}${rank}`;
+    } else {
+      $("heroText").textContent = "Build your squad, then compare players to decide your next move.";
+    }
   }
   $("navTeam").textContent = teamName || "My Team";
   $("forgetTeam").hidden = !imported;
-  if (onLeagues) renderLeagues();
+  if (page === "leagues") renderLeagues();
+  if (page === "news") renderNews();
+}
+
+// ---------- news page ----------
+let news = null;
+let newsFilter = "all";
+const NEWS_LABELS = { injury: "Injuries", press: "Press conferences", leak: "Leaks and rumours" };
+const RELIABILITY_LABELS = { confirmed: "Confirmed", likely: "Likely", unverified: "Unverified" };
+
+function timeAgo(iso) {
+  const minutes = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} d ago`;
+}
+
+async function renderNews() {
+  const view = $("newsView");
+  if (!news) {
+    view.innerHTML = `<div class="notice">Loading news...</div>`;
+    try {
+      const response = await fetch("data/news.json", { cache: "no-store" });
+      if (!response.ok) throw new Error("missing");
+      news = await response.json();
+    } catch (error) {
+      view.innerHTML = `<div class="notice">No news yet. Run <code>python src/news/collect_news.py</code> or wait for the daily refresh.</div>`;
+      return;
+    }
+  }
+  const items = news.items.filter((i) => newsFilter === "all" || i.category === newsFilter);
+  const chips = ["all", "injury", "press", "leak"]
+    .map((key) => {
+      const count = key === "all" ? news.items.length : news.items.filter((i) => i.category === key).length;
+      const label = key === "all" ? "All" : NEWS_LABELS[key];
+      return `<button class="filter-chip ${newsFilter === key ? "active" : ""}" data-news-filter="${key}">${label} <span>${count}</span></button>`;
+    })
+    .join("");
+  const cards = items
+    .map((item) => {
+      const players = item.players
+        .map((id) => playersById[id])
+        .filter(Boolean)
+        .slice(0, 4)
+        .map((p) => `<button class="mention" data-news-player="${p.player_id}">${escapeHtml(p.name)}</button>`)
+        .join("");
+      const teamsText = item.teams
+        .map((id) => teamsById[id])
+        .filter(Boolean)
+        .slice(0, 3)
+        .map((t) => t.team_short)
+        .join(" · ");
+      const link = item.url.startsWith("http") ? item.url : "#";
+      return `
+      <article class="news-card">
+        <div class="news-top">
+          <span class="reliability ${item.reliability}" title="${escapeHtml(item.why)}">${RELIABILITY_LABELS[item.reliability]}</span>
+          <span class="news-cat">${NEWS_LABELS[item.category]}</span>
+          <span class="news-time">${timeAgo(item.published)}</span>
+        </div>
+        <h3><a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a></h3>
+        ${item.summary ? `<p>${escapeHtml(item.summary)}</p>` : ""}
+        <div class="news-meta">
+          <span class="news-source">${escapeHtml(item.source)}</span>
+          ${teamsText ? `<span>${teamsText}</span>` : ""}
+          <span class="news-why">${escapeHtml(item.why)}</span>
+        </div>
+        ${players ? `<div class="mentions">${players}</div>` : ""}
+      </article>`;
+    })
+    .join("");
+  view.innerHTML = `
+    <div class="news-legend">
+      <div><span class="reliability confirmed">Confirmed</span><span>Official source, or several outlets agree</span></div>
+      <div><span class="reliability likely">Likely</span><span>One established news outlet</span></div>
+      <div><span class="reliability unverified">Unverified</span><span>Rumour wording or a community post</span></div>
+    </div>
+    <div class="filter-row">${chips}</div>
+    ${cards || `<div class="notice">Nothing here yet.</div>`}
+    <p class="news-foot">Sources: official FPL data, BBC Sport, Sky Sports, The Guardian and r/FantasyPL. Labels are rule-based and are not a fact check.</p>`;
 }
 
 // ---------- events ----------
@@ -690,6 +778,16 @@ function setupEvents() {
       closeDetail();
       openPicker(slot, position);
     }
+  });
+  $("newsView").addEventListener("click", (event) => {
+    const filter = event.target.closest("[data-news-filter]");
+    if (filter) {
+      newsFilter = filter.dataset.newsFilter;
+      renderNews();
+      return;
+    }
+    const mention = event.target.closest("[data-news-player]");
+    if (mention) openPlayerInfo(Number(mention.dataset.newsPlayer), null);
   });
   plannerElement.addEventListener("click", (event) => {
     const info = event.target.closest("[data-info]");

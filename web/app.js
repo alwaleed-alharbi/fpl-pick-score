@@ -206,6 +206,13 @@ function suggestedCaptains() {
   return starters.sort((a, b) => captainScore(b) - captainScore(a)).slice(0, 2);
 }
 
+function scoreTier(player) {
+  if (player.pick_score == null) return "tier-none";
+  if (player.pick_score >= 80) return "tier-high";
+  if (player.pick_score >= 60) return "tier-mid";
+  return "tier-low";
+}
+
 function armbandHtml(playerId) {
   if (playerId === captainId) return `<span class="armband">C</span>`;
   if (playerId === viceId) return `<span class="armband vice">V</span>`;
@@ -225,7 +232,7 @@ function spotHtml(slot) {
   return `
     <div class="spot" data-slot="${slot.id}" data-position="${slot.position}">
       <button class="remove" data-remove="${slot.id}" aria-label="Remove ${escapeHtml(player.name)}">&times;</button>
-      <span class="score">${scoreText(player)}</span>
+      <span class="score ${scoreTier(player)}">${scoreText(player)}</span>
       ${armbandHtml(player.player_id)}
       <img class="shirt" src="${shirtUrl(team.team_code)}" alt="${team.team_short} shirt">
       <div class="name">${escapeHtml(player.name)}</div>
@@ -431,7 +438,7 @@ function renderPickerList() {
           <img src="${shirtUrl(team.team_code)}" alt="">
           <div class="who"><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(team.team_name)}</span></div>
           <span class="price">£${p.price.toFixed(1)}m</span>
-          <span class="badge">${scoreText(p)}</span>
+          <span class="badge ${scoreTier(p)}">${scoreText(p)}</span>
         </div>`;
     })
     .join("");

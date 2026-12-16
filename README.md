@@ -112,6 +112,8 @@ Each item is matched to players and teams, sorted into **Injuries**, **Press con
 | **Likely** | One established news outlet |
 | **Unverified** | Rumour wording ("reportedly", "linked", "could") or a community post |
 
+**Arabic view:** the News page has an `English | العربية` switch. The Arabic view reads Arabic outlets directly (Al Jazeera, BBC Arabic and a Google News feed for the Premier League), so nothing is machine-translated. Arabic items are matched to clubs, not to individual players, because FPL has no Arabic player names. The interface phrases come from `web/i18n/news-ui.json`; the `ar` values must be written by a human translator (until then the English text shows).
+
 The label is a rule-based score (source trust, plus one if another source agrees, minus one for rumour wording). It is **not a fact check**, so treat leaks with care. Every card shows the reason for its label.
 
 ## Data limits

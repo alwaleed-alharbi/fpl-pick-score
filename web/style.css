@@ -272,3 +272,100 @@ button.ghost:hover { background: var(--green-dark); color: var(--white); }
 .plan-gain { color: var(--easy); font-weight: 800; font-size: 1.1rem; min-width: 40px; text-align: right; }
 
 .updated { text-align: center; color: #5b6b62; font-size: 0.85rem; margin: 24px 0; }
+
+/* ---------- Mobile layout ---------- */
+html { -webkit-text-size-adjust: 100%; }
+img { max-width: 100%; }
+
+/* Touch screens have no hover, so always show the remove button */
+@media (hover: none) {
+  .spot .remove { opacity: 1; }
+}
+
+@media (max-width: 700px) {
+  .hero { margin: 12px; border-radius: 22px; padding: 22px 20px; }
+  .hero h1 { font-size: 2rem; }
+  .hero p { font-size: 0.95rem; }
+
+  .nav { margin-top: 12px; padding: 0 12px; }
+  .nav a { flex: 1; text-align: center; padding: 12px 10px; }
+  .layout { padding: 0 10px; margin-bottom: 32px; }
+
+  /* Import form: input and button share the full width */
+  .import-card { padding: 14px; }
+  .import-card > div:first-child { min-width: 0; flex-basis: 100%; }
+  .import-form { width: 100%; }
+  .import-form input { flex: 1; width: auto; min-width: 0; min-height: 44px; }
+  .import-form button, .toolbar button, .toolbar select { min-height: 44px; }
+
+  .toolbar select { flex: 1; }
+  .stats { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .stat { padding: 10px 12px; border-radius: 14px; }
+  .stat .value { font-size: 1.3rem; }
+
+  /* Pitch: five players must fit in one row on a 360px screen */
+  .pitch { padding: 20px 4px; gap: 18px; border-radius: 18px; }
+  .row { gap: 2px; }
+  .spot { width: 66px; }
+  .spot .empty { width: 48px; height: 48px; }
+  .spot .shirt { width: 46px; height: 46px; }
+  .spot .name { font-size: 0.68rem; padding: 2px 4px; }
+  .spot .info { font-size: 0.6rem; }
+  .spot .score { font-size: 0.65rem; padding: 1px 6px; }
+  .spot .remove { width: 24px; height: 24px; }
+  .bench { padding: 14px 4px; }
+  .bench-row { gap: 2px; flex-wrap: nowrap; justify-content: center; }
+
+  /* Pop-ups become full-screen sheets */
+  .overlay { padding: 0; align-items: flex-end; }
+  .picker { max-width: none; max-height: 92vh; height: 92vh; border-radius: 22px 22px 0 0; padding: 16px; }
+  .detail { height: auto; max-height: 92vh; }
+  .close { width: 44px; height: 44px; }
+  .picker input { font-size: 16px; } /* 16px stops iPhone zooming in on focus */
+  .player-row { padding: 12px 8px; }
+  .detail-top { flex-direction: column; align-items: stretch; text-align: center; }
+  .detail-top img.photo { align-self: center; }
+  .alt-row { flex-wrap: wrap; }
+  .swap, .secondary { min-height: 44px; }
+
+  /* Transfer planner and leagues stack neatly */
+  .planner { padding: 14px; border-radius: 18px; }
+  .plan-row {
+    display: grid; grid-template-columns: 1fr auto 1fr; grid-template-areas:
+      "out arrow in" "money gain swap";
+    gap: 10px 8px; align-items: center; padding: 14px 0;
+  }
+  .plan-row .plan-player.out { grid-area: out; }
+  .plan-row .plan-arrow { grid-area: arrow; transform: none; }
+  .plan-row .plan-player:not(.out) { grid-area: in; }
+  .plan-row .plan-money { grid-area: money; text-align: left; min-width: 0; }
+  .plan-row .plan-gain { grid-area: gain; justify-self: center; }
+  .plan-row .swap { grid-area: swap; justify-self: end; }
+  .plan-player { flex-basis: auto; min-width: 0; flex-direction: column; text-align: center; gap: 4px; }
+  .plan-player img { width: 44px; height: 44px; }
+  .plan-player strong { font-size: 0.95rem; word-break: break-word; }
+  .league-card { flex-wrap: wrap; padding: 12px 14px; }
+  .league-card .league-name { flex-basis: 100%; }
+}
+
+/* Transfer planner polish */
+.plan-gain { background: rgba(47, 179, 107, 0.14); border-radius: 999px; padding: 4px 12px; min-width: 0; text-align: center; }
+.plan-row:first-of-type { border-top: none; }
+.plan-player.out img { opacity: 0.8; }
+
+/* Mobile pitch: wider, roomier, less cluttered */
+@media (max-width: 700px) {
+  .layout { padding: 0 6px; }
+  .pitch { padding: 26px 2px 30px; gap: 26px; min-height: 540px; justify-content: space-around; }
+  .row { gap: 0; justify-content: space-evenly; }
+  .spot { width: min(80px, 19vw); }
+  .spot .shirt { width: min(60px, 14.5vw); height: min(60px, 14.5vw); }
+  .spot .empty { width: min(56px, 13.5vw); height: min(56px, 13.5vw); }
+  .spot .name { font-size: 0.7rem; padding: 3px 5px; }
+  .spot .info { font-size: 0.62rem; }
+  .spot .score { font-size: 0.68rem; }
+  /* Tapping a player opens the card with "Choose another player", so hide the crowded x */
+  .spot .remove { display: none; }
+  .bench { padding: 14px 2px 18px; }
+  .bench-row { justify-content: space-evenly; }
+}

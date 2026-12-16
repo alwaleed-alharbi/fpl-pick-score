@@ -522,3 +522,7 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 .price-net.rise { color: var(--easy); }
 .price-net.fall { color: var(--hard); }
 #pricesView .plan-window { margin-bottom: 10px; }
+
+/* ---------- season points ---------- */
+.spot .pts { width: 100%; box-sizing: border-box; text-align: center; background: #fff; color: var(--muted); font-size: 0.68rem; font-weight: 800; padding: 0 6px 2px; }
+.plan-player span b { color: var(--brand); }

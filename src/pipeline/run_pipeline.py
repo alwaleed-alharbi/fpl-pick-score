@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from export import export_web_data  # noqa: E402
 from ingestion import fetch_fpl  # noqa: E402
 from news import collect_news  # noqa: E402
+from prices import build_prices  # noqa: E402
 from scoring import build_pick_scores  # noqa: E402
 from transform import load_duckdb  # noqa: E402
 
@@ -41,17 +42,22 @@ def build_database():
 
 
 def main():
-    print("1/4 Downloading FPL data...")
+    print("1/5 Downloading FPL data...")
     download()
-    print("2/4 Building tables and Pick Scores...")
+    print("2/5 Building tables and Pick Scores...")
     build_database()
-    print("3/4 Exporting website data...")
+    print("3/5 Exporting website data...")
     export_web_data.main()
-    print("4/4 Collecting news (optional: a failure here does not stop the pipeline)...")
+    print("4/5 Collecting news (optional: a failure here does not stop the pipeline)...")
     try:
         collect_news.main()
     except Exception as error:
         print(f"News step skipped: {error}")
+    print("5/5 Building price change predictions (optional too)...")
+    try:
+        build_prices.main()
+    except Exception as error:
+        print(f"Prices step skipped: {error}")
     print("Pipeline finished.")
 
 

@@ -103,5 +103,7 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ Milestone 3: position-aware Pick Score, with automated tests
 - ✅ Website: team on a pitch, player cards, compare and swap, captain picks, transfer planner, FPL team import and league ranks
 - ✅ Pick Score v2: form, fixtures, creativity and defence
-- ⏳ Next: daily auto-refresh, mobile layout, putting the site online
+- ✅ Daily auto-refresh with GitHub Actions
+- ✅ Mobile layout: works on phone-sized screens
+- ⏳ Next: putting the site online
 - 🔜 Milestone 5: news and press-conference signals

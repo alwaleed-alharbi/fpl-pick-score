@@ -352,3 +352,20 @@ img { max-width: 100%; }
 .plan-gain { background: rgba(47, 179, 107, 0.14); border-radius: 999px; padding: 4px 12px; min-width: 0; text-align: center; }
 .plan-row:first-of-type { border-top: none; }
 .plan-player.out img { opacity: 0.8; }
+
+/* Mobile pitch: wider, roomier, less cluttered */
+@media (max-width: 700px) {
+  .layout { padding: 0 6px; }
+  .pitch { padding: 26px 2px 30px; gap: 26px; min-height: 540px; justify-content: space-around; }
+  .row { gap: 0; justify-content: space-evenly; }
+  .spot { width: min(80px, 19vw); }
+  .spot .shirt { width: min(60px, 14.5vw); height: min(60px, 14.5vw); }
+  .spot .empty { width: min(56px, 13.5vw); height: min(56px, 13.5vw); }
+  .spot .name { font-size: 0.7rem; padding: 3px 5px; }
+  .spot .info { font-size: 0.62rem; }
+  .spot .score { font-size: 0.68rem; }
+  /* Tapping a player opens the card with "Choose another player", so hide the crowded x */
+  .spot .remove { display: none; }
+  .bench { padding: 14px 2px 18px; }
+  .bench-row { justify-content: space-evenly; }
+}

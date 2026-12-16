@@ -4,18 +4,33 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FPL Pick Score</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <nav class="nav">
-    <a href="#/" id="navTeam" class="active">My Team</a>
-    <a href="#/leagues" id="navLeagues">Leagues</a>
-  </nav>
-
-  <header class="hero">
-    <h1 id="heroTitle">My Team</h1>
-    <p id="heroText">Build your squad, then compare players to decide your next move.</p>
+  <header class="appbar">
+    <div class="appbar-inner">
+      <a class="brand" href="#/" aria-label="FPL Pick Score home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5l-8-3Zm0 5.2 1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5L12 7.2Z" fill="currentColor"/></svg>
+        </span>
+        <span class="brand-name">Pick Score</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="#/" id="navTeam" class="active">My Team</a>
+        <a href="#/leagues" id="navLeagues">Leagues</a>
+      </nav>
+    </div>
   </header>
+
+  <section class="page-head">
+    <div class="page-head-inner">
+      <h1 id="heroTitle">My Team</h1>
+      <p id="heroText">Build your squad, then compare players to decide your next move.</p>
+    </div>
+  </section>
 
   <main class="layout">
     <div id="teamView">
@@ -74,7 +89,7 @@
     </div>
   </div>
 
-  <p id="updated" class="updated"></p>
+  <footer class="footer"><p id="updated" class="updated"></p></footer>
 
   <script src="config.js"></script>
   <script src="app.js"></script>

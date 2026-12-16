@@ -25,6 +25,7 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 | `app` and `.streamlit` | First Streamlit data explorer |
 | `src/export` | Writes the data the website reads (`web/data/players.json`) |
 | `src/server` | Small local server for the website and the FPL team import (`--lan` opens it on your phone over Wi-Fi) |
+| `src/prices` | Predicts price rises and falls from transfer trends (`web/data/prices.json`) |
 | `src/news` | Collects news from open sources and labels its reliability (`web/data/news.json`) |
 | `src/pipeline` | One command that runs the whole data pipeline |
 | `worker` | Cloudflare Worker for importing a Team ID when the site is online |
@@ -101,6 +102,10 @@ The result, times 100, is the raw score. It is then multiplied by the player's *
 The weights are a reasoned first estimate. The SQL is in `sql/pick_score_v2.sql`.
 
 
+## How the Price Changes page works
+
+FPL's real price algorithm is secret, so this page is a **prediction**, not a fact. `src/prices/build_prices.py` reads the official FPL data (net transfers this gameweek, ownership, price) and ranks players by net transfers as a share of all managers. Strong one-sided pressure is labelled **Likely**; a weaker signal is **Unverified**. Players owned by under 0.5% of managers or unavailable are skipped. It runs in the daily refresh and can be run alone with `python src/prices/build_prices.py`.
+
 ## How the News page works
 The daily job reads **open sources only**: the official FPL `news` field, BBC Sport, Sky Sports and The Guardian (RSS feeds) and the r/FantasyPL subreddit. X (Twitter) and Instagram are not used because they block automatic reading.
 
@@ -128,6 +133,7 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ Daily auto-refresh with GitHub Actions
 - ✅ Your team name replaces "My Team" after import, and your team is remembered in the browser (with a "Forget my team" button)
 - ✅ Mobile layout: works on phone-sized screens
+- ✅ Price Changes page: players likely to rise or fall, from transfer trends (a prediction, not a guarantee)
 - ✅ News page: press conferences, injuries and leaks from open sources, each marked Confirmed, Likely or Unverified (rule-based, not a fact check)
 - ✅ Professional redesign: app bar, type system, colour-coded Pick Score badges
 - ⏳ Next: putting the site online for free (GitHub Pages and a Cloudflare Worker for Team ID import)

@@ -588,10 +588,12 @@ function renderLeagues() {
 
 // ---------- pages ----------
 function showPage() {
-  const page = location.hash === "#/leagues" ? "leagues" : location.hash === "#/news" ? "news" : "team";
+  const page = { "#/leagues": "leagues", "#/news": "news", "#/prices": "prices" }[location.hash] || "team";
   $("teamView").hidden = page !== "team";
   $("leaguesView").hidden = page !== "leagues";
   $("newsView").hidden = page !== "news";
+  $("pricesView").hidden = page !== "prices";
+  $("navPrices").classList.toggle("active", page === "prices");
   $("navTeam").classList.toggle("active", page === "team");
   $("navLeagues").classList.toggle("active", page === "leagues");
   $("navNews").classList.toggle("active", page === "news");
@@ -599,6 +601,9 @@ function showPage() {
   if (page === "leagues") {
     $("heroTitle").textContent = "Leagues";
     $("heroText").textContent = "Your rank in every league you play in.";
+  } else if (page === "prices") {
+    $("heroTitle").textContent = "Price changes";
+    $("heroText").textContent = "Players who may rise or fall in price soon. These are predictions from transfer trends, not facts.";
   } else if (page === "news") {
     $("heroTitle").textContent = "News";
     $("heroText").textContent = "Press conferences, injury updates and leaks from open sources, each marked by how reliable it is.";
@@ -615,6 +620,56 @@ function showPage() {
   $("forgetTeam").hidden = !imported;
   if (page === "leagues") renderLeagues();
   if (page === "news") renderNews();
+  if (page === "prices") renderPrices();
+}
+
+// ---------- price changes page ----------
+let prices = null;
+let priceDirection = "rise";
+let pricePosition = "all";
+
+async function renderPrices() {
+  const view = $("pricesView");
+  if (!prices) {
+    view.innerHTML = `<div class="notice">Loading price predictions...</div>`;
+    try {
+      const response = await fetch("data/prices.json", { cache: "no-store" });
+      if (!response.ok) throw new Error("missing");
+      prices = await response.json();
+    } catch (error) {
+      view.innerHTML = `<div class="notice">No price data yet. Run <code>python src/prices/build_prices.py</code> or wait for the daily refresh.</div>`;
+      return;
+    }
+  }
+  const items = prices.items
+    .filter((i) => i.direction === priceDirection)
+    .filter((i) => pricePosition === "all" || (playersById[i.player_id] && playersById[i.player_id].position === pricePosition));
+  const button = (attr, value, current, text) =>
+    `<button type="button" class="${value === current ? "active" : ""}" data-${attr}="${value}">${text}</button>`;
+  const rows = items.map((i) => {
+    const p = playersById[i.player_id];
+    if (!p) return "";
+    const team = teamsById[p.team_id];
+    const sign = i.net_transfers > 0 ? "+" : "";
+    const label = i.label === "likely" ? "Likely" : "Unverified";
+    return `
+      <div class="price-row" data-info="${p.player_id}">
+        <img src="${shirtUrl(team.team_code)}" alt="">
+        <div class="price-name"><strong>${escapeHtml(p.name)}</strong><span>${team.team_short} · ${p.position} · £${i.price.toFixed(1)}m · owned ${i.owned_pct}%</span></div>
+        <div class="price-net ${i.direction}">${sign}${i.net_transfers.toLocaleString()}<span>net transfers</span></div>
+        <span class="reliability ${i.label === "likely" ? "likely" : "unverified"}">${label}</span>
+      </div>`;
+  }).join("");
+  view.innerHTML = `
+    <div class="plan-window" role="group" aria-label="Direction">
+      ${button("price-dir", "rise", priceDirection, "Likely to rise")}
+      ${button("price-dir", "fall", priceDirection, "Likely to fall")}
+    </div>
+    <div class="plan-window" role="group" aria-label="Position">
+      ${["all", "GKP", "DEF", "MID", "FWD"].map((pos) => button("price-pos", pos, pricePosition, pos === "all" ? "All" : pos)).join("")}
+    </div>
+    <p class="plan-note">Ranked by net transfers this gameweek as a share of all ${prices.total_managers.toLocaleString()} managers. "Likely" means strong one-sided pressure; "Unverified" means a weaker signal. FPL's real price rule is secret, so nothing here is guaranteed. Updated ${new Date(prices.generated_at).toLocaleString()}.</p>
+    <div class="price-list">${rows || `<div class="none">No players match right now.</div>`}</div>`;
 }
 
 // ---------- news page ----------
@@ -839,6 +894,16 @@ function setupEvents() {
       closeDetail();
       openPicker(slot, position);
     }
+  });
+  $("pricesView").addEventListener("click", (event) => {
+    const dir = event.target.closest("[data-price-dir]");
+    const pos = event.target.closest("[data-price-pos]");
+    const info = event.target.closest("[data-info]");
+    if (dir) priceDirection = dir.dataset.priceDir;
+    else if (pos) pricePosition = pos.dataset.pricePos;
+    else if (info) return openPlayerInfo(Number(info.dataset.info), null);
+    else return;
+    renderPrices();
   });
   $("newsView").addEventListener("click", (event) => {
     const langButton = event.target.closest("[data-news-lang]");

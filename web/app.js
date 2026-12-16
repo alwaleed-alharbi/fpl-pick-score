@@ -654,6 +654,11 @@ async function start() {
   teamsById = Object.fromEntries(data.teams.map((t) => [t.team_id, t]));
   playersById = Object.fromEntries(data.players.map((p) => [p.player_id, p]));
 
+  if (data.generated_at) {
+    $("updated").textContent =
+      "Data last updated: " + new Date(data.generated_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  }
+
   setupEvents();
   render();
   showPage();

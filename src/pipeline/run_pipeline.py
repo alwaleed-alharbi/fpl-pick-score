@@ -1,0 +1,53 @@
+"""Run the whole data pipeline in one go.
+
+Steps: download FPL data -> build DuckDB tables -> build Pick Scores -> export
+web/data/players.json. If any step fails the script stops with an error, so a
+broken download never overwrites the website data with old information.
+"""
+
+import sys
+from pathlib import Path
+
+import duckdb
+
+# Make "import ingestion" etc. work when this file is run directly
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from export import export_web_data  # noqa: E402
+from ingestion import fetch_fpl  # noqa: E402
+from scoring import build_pick_scores  # noqa: E402
+from transform import load_duckdb  # noqa: E402
+
+
+def download():
+    """Download every endpoint. Unlike fetch_fpl.main(), this raises on failure."""
+    for name, endpoint in fetch_fpl.ENDPOINTS.items():
+        data = fetch_fpl.fetch(endpoint)
+        path = fetch_fpl.save(name, data)
+        print(f"Saved {name} -> {path}")
+
+
+def build_database():
+    load_duckdb.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with duckdb.connect(str(load_duckdb.DB_PATH)) as con:
+        load_duckdb.build_tables(
+            con,
+            load_duckdb.latest_file("bootstrap_static"),
+            load_duckdb.latest_file("fixtures"),
+        )
+        rows = build_pick_scores.build_pick_scores(con)
+        print(f"pick_scores table built: {rows} players")
+
+
+def main():
+    print("1/3 Downloading FPL data...")
+    download()
+    print("2/3 Building tables and Pick Scores...")
+    build_database()
+    print("3/3 Exporting website data...")
+    export_web_data.main()
+    print("Pipeline finished.")
+
+
+if __name__ == "__main__":
+    main()

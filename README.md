@@ -2,6 +2,8 @@
 
 A data-driven decision tool for **Fantasy Premier League** managers. It collects player stats, injury and suspension status, and fixture difficulty, then calculates a **position-aware Pick Score** to help with transfer and captaincy decisions.
 
+**Live site:** <https://alwaleed-alharbi.github.io/fpl-pick-score/>
+
 ## Who it's for
 FPL managers who want one clean dashboard to compare players, spot hidden value, and check injury or rotation risk, without scrolling social media on deadline day.
 
@@ -149,5 +151,4 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ Price Changes page: players likely to rise or fall, from transfer trends (a prediction, not a guarantee)
 - ✅ News page: press conferences, injuries and leaks from open sources, each marked Confirmed, Likely or Unverified (rule-based, not a fact check)
 - ✅ Professional redesign: app bar, type system, colour-coded Pick Score badges
-- ⏳ Next: putting the site online for free (GitHub Pages and a Cloudflare Worker for Team ID import)
-- 🔜 Later: smarter news matching and short summaries
+- ✅ Site online for free: GitHub Pages, with a Cloudflare Worker for Team ID import

@@ -14,6 +14,8 @@ for (let d = 5; d >= 3; d--) {
 
 const shirtUrl = (teamCode) =>
   `https://fantasy.premierleague.com/dist/img/shirts/standard/shirt_${teamCode}-110.png`;
+const badgeUrl = (teamCode) =>
+  `https://resources.premierleague.com/premierleague/badges/70/t${teamCode}.png`;
 const photoUrl = (code) =>
   `https://resources.premierleague.com/premierleague25/photos/players/110x140/${code}.png`;
 const gwPoints = (p) => `${p.last_gw_points ?? 0} pts`;
@@ -34,8 +36,8 @@ const benchElement = $("bench");
 const statsElement = $("stats");
 const overlay = $("overlay");
 const searchInput = $("search");
-const teamFilter = $("teamFilter");
-const priceFilter = $("priceFilter");
+const teamFilter = createMenu($("teamFilter"), "Filter by team", () => renderPickerList());
+const priceFilter = createMenu($("priceFilter"), "Filter by price", () => renderPickerList());
 const pickerList = $("pickerList");
 const pickerTitle = $("pickerTitle");
 const detailOverlay = $("detailOverlay");
@@ -441,24 +443,117 @@ function closeDetail() {
   detailSlot = null;
 }
 
+// ---------- dropdown menu ----------
+// A normal <select> cannot show images, so this is our own: a button that opens a list.
+// Keyboard: arrows, Home/End, Enter or Space to choose, Escape to close, letters to jump.
+function createMenu(root, label, onChange) {
+  let options = []; // [{ value, text, image }]
+  let active = 0; // the highlighted row while the list is open
+  root.innerHTML = `
+    <button type="button" class="menu-button" role="combobox" aria-haspopup="listbox"
+      aria-expanded="false" aria-controls="${root.id}List" aria-label="${label}"></button>
+    <div class="menu-list" id="${root.id}List" role="listbox" aria-label="${label}" hidden></div>`;
+  const button = root.querySelector(".menu-button");
+  const list = root.querySelector(".menu-list");
+
+  const content = (o) =>
+    `${o.image ? `<img src="${o.image}" alt="" onerror="this.style.visibility='hidden'">` : ""}<span>${escapeHtml(o.text)}</span>`;
+
+  function highlight(index) {
+    active = Math.max(0, Math.min(index, options.length - 1));
+    [...list.children].forEach((row, i) => row.classList.toggle("active", i === active));
+    button.setAttribute("aria-activedescendant", `${root.id}-${active}`);
+    list.children[active]?.scrollIntoView({ block: "nearest" });
+  }
+  function open() {
+    list.hidden = false;
+    button.focus(); // Safari does not focus a button when it is clicked
+    button.setAttribute("aria-expanded", "true");
+    highlight(options.findIndex((o) => o.value === menu.value));
+  }
+  function close() {
+    list.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    button.removeAttribute("aria-activedescendant");
+  }
+  function choose(index) {
+    menu.value = options[index].value;
+    showChoice();
+    close();
+    onChange();
+  }
+  function showChoice() {
+    const index = options.findIndex((o) => o.value === menu.value);
+    button.innerHTML = content(options[index]);
+    button.setAttribute("aria-label", `${label}: ${options[index].text}`);
+    [...list.children].forEach((row, i) => row.setAttribute("aria-selected", String(i === index)));
+  }
+
+  button.addEventListener("click", () => (list.hidden ? open() : close()));
+  root.addEventListener("mousedown", (event) => event.preventDefault()); // keep focus on the button
+  list.addEventListener("click", (event) => {
+    const row = event.target.closest(".menu-option");
+    if (row) choose([...list.children].indexOf(row));
+  });
+  button.addEventListener("blur", close); // moving on with Tab closes the list
+  document.addEventListener("pointerdown", (event) => {
+    if (!root.contains(event.target)) close(); // and so does a click or tap anywhere else
+  });
+  button.addEventListener("keydown", (event) => {
+    const moves = { ArrowDown: active + 1, ArrowUp: active - 1, Home: 0, End: options.length - 1 };
+    if (list.hidden) {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      open();
+    } else if (event.key in moves) {
+      highlight(moves[event.key]);
+    } else if (event.key === "Enter" || event.key === " ") {
+      choose(active);
+    } else if (event.key === "Escape") {
+      event.stopPropagation(); // close only this list, not the whole picker
+      close();
+    } else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey) {
+      const index = options.findIndex((o) => o.text.toLowerCase().startsWith(event.key.toLowerCase()));
+      if (index >= 0) highlight(index);
+    } else {
+      return;
+    }
+    event.preventDefault();
+  });
+
+  const menu = {
+    value: "",
+    setOptions(newOptions) {
+      options = newOptions;
+      menu.value = options[0].value;
+      list.innerHTML = options
+        .map((o, i) => `<div class="menu-option" role="option" id="${root.id}-${i}">${content(o)}</div>`)
+        .join("");
+      showChoice();
+      close();
+    },
+  };
+  return menu;
+}
+
 // ---------- player picker ----------
 const PRICE_STEP = 0.5; // the price menu goes down in steps of £0.5m
 
 // Fill the two menus each time the picker opens, so prices fit the chosen position.
 function fillPickerFilters() {
   const teams = [...data.teams].sort((a, b) => a.team_name.localeCompare(b.team_name));
-  teamFilter.innerHTML =
-    `<option value="">All teams</option>` +
-    teams.map((t) => `<option value="${t.team_id}">${escapeHtml(t.team_name)}</option>`).join("");
+  teamFilter.setOptions([
+    { value: "", text: "All teams" },
+    ...teams.map((t) => ({ value: t.team_id, text: t.team_name, image: badgeUrl(t.team_code) })),
+  ]);
 
   const prices = data.players.filter((p) => matchesPosition(p, activePosition)).map((p) => p.price);
   const highest = Math.floor(Math.max(...prices) / PRICE_STEP) * PRICE_STEP;
   const lowest = Math.min(...prices);
-  let options = `<option value="">Any price</option><option value="all">High to low</option>`;
+  const options = [{ value: "", text: "Any price" }, { value: "all", text: "High to low" }];
   for (let price = highest; price >= lowest; price -= PRICE_STEP) {
-    options += `<option value="${price}">Up to £${price.toFixed(1)}m</option>`;
+    options.push({ value: price, text: `Up to £${price.toFixed(1)}m` });
   }
-  priceFilter.innerHTML = options;
+  priceFilter.setOptions(options);
 }
 
 function openPicker(slotId, position) {
@@ -889,11 +984,6 @@ function setupEvents() {
   searchInput.addEventListener("input", () => {
     if (activeSlot) renderPickerList();
   });
-  for (const menu of [teamFilter, priceFilter]) {
-    menu.addEventListener("change", () => {
-      if (activeSlot) renderPickerList();
-    });
-  }
   pickerList.addEventListener("click", (event) => {
     const row = event.target.closest(".player-row");
     if (!row || row.classList.contains("taken")) return;

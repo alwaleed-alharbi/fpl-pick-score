@@ -267,10 +267,30 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 }
 .picker input:focus { background: #fff; border-color: var(--brand-3); }
 .picker-filters { display: flex; gap: 10px; margin-bottom: 12px; }
-.picker-filters select {
-  flex: 1; min-width: 0; height: 44px; padding: 0 12px; border-radius: var(--r-ctl); border: 1px solid var(--line);
-  background: var(--bg); color: var(--ink); font-size: 1rem; cursor: pointer;
+.menu { position: relative; flex: 1; min-width: 0; }
+.menu-button {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 44px; padding: 0 12px; text-align: left;
+  border: none; border-radius: var(--r-ctl); background: var(--brand); color: #fff; font-size: 0.95rem; font-weight: 700; cursor: pointer;
 }
+.menu-button:hover { background: var(--brand-2); }
+.menu-button::after {
+  content: ""; flex: none; width: 8px; height: 8px; margin: -4px 2px 0 auto;
+  border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.menu-button[aria-expanded="true"]::after { margin-top: 4px; transform: rotate(225deg); }
+.menu span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu img { flex: none; width: 24px; height: 24px; object-fit: contain; }
+.menu-list {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 5; max-height: 300px; overflow-y: auto;
+  padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-2);
+}
+.menu-option {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border-radius: var(--r-ctl);
+  font-weight: 600; cursor: pointer;
+}
+.menu-option:hover, .menu-option.active { background: var(--tint); }
+.menu-option[aria-selected="true"] { background: var(--accent); color: var(--brand); font-weight: 800; }
+.menu-option[aria-selected="true"].active { box-shadow: inset 0 0 0 2px var(--brand); }
 .picker-list { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .player-row {
   display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; cursor: pointer;

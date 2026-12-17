@@ -526,3 +526,4 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 /* ---------- season points ---------- */
 .spot .pts { width: 100%; box-sizing: border-box; text-align: center; background: #fff; color: var(--muted); font-size: 0.68rem; font-weight: 800; padding: 0 6px 2px; }
 .plan-player span b { color: var(--brand); }
+.plan-why { display: block; margin-top: 3px; font-size: 0.76rem; color: var(--muted); font-weight: 600; }

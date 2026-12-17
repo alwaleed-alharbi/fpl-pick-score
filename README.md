@@ -26,6 +26,7 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 | `src/export` | Writes the data the website reads (`web/data/players.json`) |
 | `src/server` | Small local server for the website and the FPL team import (`--lan` opens it on your phone over Wi-Fi) |
 | `src/prices` | Predicts price rises and falls from transfer trends (`web/data/prices.json`) |
+| `src/scoring/xpts.py` | Expected points (xPts) model that powers the transfer planner |
 | `src/news` | Collects news from open sources and labels its reliability (`web/data/news.json`) |
 | `src/pipeline` | One command that runs the whole data pipeline |
 | `worker` | Cloudflare Worker for importing a Team ID when the site is online |
@@ -102,6 +103,18 @@ The result, times 100, is the raw score. It is then multiplied by the player's *
 The weights are a reasoned first estimate. The SQL is in `sql/pick_score_v2.sql`.
 
 
+## How the transfer planner predicts points (xPts)
+
+Pick Score tells you how good a player is compared with others in his position, partly relative to his price. That is not the same as how many points he will score next. The planner therefore uses a separate **expected points (xPts)** model (`src/scoring/xpts.py`) with official FPL data:
+
+- **Playing time:** chance of playing, how often he starts, minutes per start.
+- **Attack:** goals and assists per 90 (xG, xA), scaled by how weak the opponent defence is and by home or away.
+- **Defence:** clean-sheet chance and goals-conceded penalty, from both teams' strength in each game.
+- **Extras:** bonus and defensive-contribution points, learned from what each player really scores.
+- **Small samples:** players with few minutes are pulled towards the position average, so a lucky few games cannot make someone look like a star. Players with under 270 minutes are not suggested.
+
+Swaps are ranked by total xPts over the next 1, 3 or 5 games, with a short reason for each. Price and past points are not counted. It is a model, so it can be wrong. Backtesting against past gameweeks (and comparing with FPL's own `ep_next`) is the next step.
+
 ## How the Price Changes page works
 
 FPL's real price algorithm is secret, so this page is a **prediction**, not a fact. `src/prices/build_prices.py` reads the official FPL data (net transfers this gameweek, ownership, price) and ranks players by net transfers as a share of all managers. Strong one-sided pressure is labelled **Likely**; a weaker signal is **Unverified**. Players owned by under 0.5% of managers or unavailable are skipped. It runs in the daily refresh and can be run alone with `python src/prices/build_prices.py`.
@@ -128,7 +141,7 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ Milestone 1: repo setup and raw FPL API ingestion
 - ✅ Milestone 2: cleaned DuckDB tables
 - ✅ Milestone 3: position-aware Pick Score, with automated tests
-- ✅ Website: team on a pitch, player cards, compare and swap, captain picks, transfer planner (1/3/5-game window, provisional scores for low-minutes players), FPL team import and league ranks
+- ✅ Website: team on a pitch, player cards, compare and swap, captain picks, transfer planner (expected-points xPts model, 1/3/5-game window), FPL team import and league ranks
 - ✅ Pick Score v2: form, fixtures, creativity and defence
 - ✅ Daily auto-refresh with GitHub Actions
 - ✅ Your team name replaces "My Team" after import, and your team is remembered in the browser (with a "Forget my team" button)

@@ -1,0 +1,182 @@
+"""Expected points (xPts) model.
+
+For every player and each of the next 5 games we estimate the FPL points they will
+score. The idea: a swap is only good if the new player is expected to score MORE
+points than the current one, whatever their price or total so far.
+
+Ingredients (all from the official FPL data):
+  * playing time: chance of playing, how often they start, minutes per start
+  * attack: goals and assists per 90 (xG, xA), scaled by how weak the opponent defence is
+  * defence: clean-sheet chance and goals-conceded penalty from team strength and the opponent
+  * extras: bonus points and defensive contributions (learned from what each player really scores)
+  * small samples are pulled towards the position average (shrinkage) so a few good games
+    cannot make a nobody look like a star.
+This is a model, not a promise: it will be wrong sometimes, but every number is explainable.
+"""
+
+import json
+import math
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+RAW_DIR = ROOT / "data" / "raw"
+
+HORIZON = 5                  # games ahead
+HOME_ATTACK = 1.10           # home teams score a bit more, away teams a bit less
+AWAY_ATTACK = 0.90
+SHRINK = 5.0                 # strength of the pull towards the position average, in "90 minutes"
+GOAL_PTS = {"GKP": 6, "DEF": 6, "MID": 5, "FWD": 4}
+CS_PTS = {"GKP": 4, "DEF": 4, "MID": 1, "FWD": 0}
+POSITIONS = {1: "GKP", 2: "DEF", 3: "MID", 4: "FWD"}
+
+
+def expected_floor_half(lam):
+    """E[floor(G/2)] for goals conceded G ~ Poisson(lam): the 'every 2 goals = -1' rule."""
+    return lam / 2 - (1 - math.exp(-2 * lam)) / 4
+
+
+def shrink(total, mins90, prior, k=SHRINK):
+    """Rate per 90 pulled towards the prior when the player has few minutes."""
+    return (total + k * prior) / (mins90 + k)
+
+
+def team_strengths(bootstrap, fixtures):
+    """Per team: games played, attack (xG per game) and defence (xGC per game)."""
+    played = {}
+    for f in fixtures:
+        if f.get("finished"):
+            for side in ("team_h", "team_a"):
+                played[f[side]] = played.get(f[side], 0) + 1
+    teams = {t["id"]: {"games": max(played.get(t["id"], 0), 1), "xg": 0.0, "gk_min": 0, "xgc90": None}
+             for t in bootstrap["teams"]}
+    for p in bootstrap["elements"]:
+        team = teams[p["team"]]
+        team["xg"] += float(p["expected_goals"] or 0)
+        if p["element_type"] == 1 and p["minutes"] > team["gk_min"]:  # the main goalkeeper
+            team["gk_min"] = p["minutes"]
+            team["xgc90"] = float(p["expected_goals_conceded_per_90"] or 0)
+    attacks = [t["xg"] / t["games"] for t in teams.values()]
+    defences = [t["xgc90"] for t in teams.values() if t["xgc90"]]
+    avg_att = sum(attacks) / len(attacks) if attacks else 1.3
+    avg_def = sum(defences) / len(defences) if defences else 1.3
+    for t in teams.values():
+        t["attack"] = max(t["xg"] / t["games"], 0.3 * avg_att)
+        t["defence"] = t["xgc90"] or avg_def
+    return teams, avg_att, avg_def
+
+
+def upcoming(fixtures):
+    """Next HORIZON unfinished games for each team: (event, opponent, is_home)."""
+    games = {}
+    for f in sorted((f for f in fixtures if not f.get("finished") and f.get("event")),
+                    key=lambda f: (f["event"], f.get("kickoff_time") or "")):
+        games.setdefault(f["team_h"], []).append((f["event"], f["team_a"], True))
+        games.setdefault(f["team_a"], []).append((f["event"], f["team_h"], False))
+    return {team: g[:HORIZON] for team, g in games.items()}
+
+
+def match_goals(team, opp, home, teams, avg_att, avg_def):
+    """Expected goals for and against for `team` against `opp` (a Poisson-style estimate)."""
+    mine, theirs = teams[team], teams[opp]
+    f_home, a_home = (HOME_ATTACK, AWAY_ATTACK) if home else (AWAY_ATTACK, HOME_ATTACK)
+    goals_for = avg_att * (mine["attack"] / avg_att) * (theirs["defence"] / avg_def) * f_home
+    goals_against = avg_att * (theirs["attack"] / avg_att) * (mine["defence"] / avg_def) * a_home
+    return goals_for, goals_against
+
+
+def position_priors(bootstrap):
+    """Average per-90 rates by position, used as the shrinkage target."""
+    sums = {}
+    for p in bootstrap["elements"]:
+        if p["minutes"] < 450:
+            continue
+        pos = POSITIONS[p["element_type"]]
+        s = sums.setdefault(pos, {"m": 0.0, "xg": 0.0, "xa": 0.0, "extra": 0.0, "saves": 0.0})
+        m = p["minutes"] / 90
+        s["m"] += m
+        s["xg"] += float(p["expected_goals"] or 0)
+        s["xa"] += float(p["expected_assists"] or 0)
+        s["extra"] += extra_points(p)
+        s["saves"] += p["saves"]
+    return {pos: {k: (v / s["m"] if k != "m" else v) for k, v in s.items()} for pos, s in sums.items()}
+
+
+def extra_points(p):
+    """Bonus and defensive-contribution style points a player earned, found by subtracting
+    everything the model explains from his real total (what is left is bonus + the rest)."""
+    pos = POSITIONS[p["element_type"]]
+    starts = p["starts"] or 0
+    explained = (
+        2 * starts + max(p["minutes"] - 60 * starts, 0) / 90          # appearance points (approx.)
+        + p["goals_scored"] * GOAL_PTS[pos] + p["assists"] * 3
+        + p["clean_sheets"] * CS_PTS[pos]
+        - (p["goals_conceded"] / 2 if pos in ("GKP", "DEF") else 0) + 0.2 * p["minutes"] / 90 * (pos in ("GKP", "DEF"))
+        + p["saves"] / 3 + p["penalties_saved"] * 5 - p["penalties_missed"] * 2
+        - p["yellow_cards"] - 3 * p["red_cards"] - 2 * p["own_goals"]
+    )
+    return p["total_points"] - explained
+
+
+def player_xpts(p, games, teams, avg_att, avg_def, priors):
+    """Return (xpts per upcoming game, clean-sheet chance per game) for one player."""
+    pos = POSITIONS[p["element_type"]]
+    prior = priors.get(pos, {"xg": 0.1, "xa": 0.1, "extra": 0.3, "saves": 0.0})
+    mins90 = p["minutes"] / 90
+    team = teams[p["team"]]
+    start_rate = min((p["starts"] or 0) / team["games"], 1.0)
+    per_start = p["minutes"] / max(p["starts"] or 0, 1) if p["starts"] else 20
+    per_start = min(per_start, 90)
+    chance = p["chance_of_playing_next_round"]
+    availability = 1.0 if chance is None else chance / 100
+    if p["status"] in ("u", "n"):
+        availability = 0.0
+    exp_min = availability * min(90.0, start_rate * per_start + (1 - start_rate) * 15)
+    p60 = availability * start_rate * (1.0 if per_start >= 60 else 0.6)
+
+    xg90 = shrink(float(p["expected_goals"] or 0), mins90, prior["xg"])
+    xa90 = shrink(float(p["expected_assists"] or 0), mins90, prior["xa"])
+    extra90 = shrink(extra_points(p), mins90, prior["extra"])
+    saves90 = shrink(p["saves"], mins90, prior["saves"]) if pos == "GKP" else 0.0
+    base_attack = max(team["attack"], 0.1)
+
+    xps, cs_list = [], []
+    for _event, opp, home in games:
+        gf, ga = match_goals(p["team"], opp, home, teams, avg_att, avg_def)
+        att_mult = gf / base_attack
+        cs = math.exp(-ga)
+        frac = exp_min / 90
+        points = (
+            (1 + min(1.0, exp_min / 60)) * (1 if exp_min > 0 else 0)
+            + xg90 * frac * att_mult * GOAL_PTS[pos]
+            + xa90 * frac * att_mult * 3
+            + cs * p60 * CS_PTS[pos]
+            + (-expected_floor_half(ga) * p60 if pos in ("GKP", "DEF") else 0)
+            + (saves90 * frac * (ga / max(team["defence"], 0.1)) / 3 if pos == "GKP" else 0)
+            + extra90 * frac
+        )
+        xps.append(round(max(points, 0.0), 2))
+        cs_list.append(round(cs, 3) if pos != "FWD" else 0.0)
+    return xps, cs_list
+
+
+def build_xpts(bootstrap, fixtures):
+    """Return {player_id: {"xp": [...], "cs": [...]}} for every player."""
+    teams, avg_att, avg_def = team_strengths(bootstrap, fixtures)
+    games = upcoming(fixtures)
+    priors = position_priors(bootstrap)
+    out = {}
+    for p in bootstrap["elements"]:
+        xp, cs = player_xpts(p, games.get(p["team"], []), teams, avg_att, avg_def, priors)
+        out[p["id"]] = {"xp": xp, "cs": cs}
+    return out
+
+
+def latest_raw(prefix):
+    files = sorted(RAW_DIR.glob(f"{prefix}_*.json"))
+    if not files:
+        raise FileNotFoundError(f"No {prefix} files in data/raw. Run fetch_fpl.py first.")
+    return json.loads(files[-1].read_text(encoding="utf-8"))
+
+
+def load_and_build():
+    return build_xpts(latest_raw("bootstrap_static"), latest_raw("fixtures"))

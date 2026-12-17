@@ -1,8 +1,13 @@
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import duckdb
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scoring import xpts  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 DB_PATH = ROOT / "data" / "processed" / "fpl.duckdb"
@@ -39,13 +44,19 @@ def main():
     players = rows_as_dicts(
         con,
         "SELECT p.player_id, p.player_code, p.team_id, p.position, p.player AS name, "
-        "p.price, p.total_points, p.points_per_game, p.last_gw_points, p.status, "
+        "p.price, p.total_points, p.points_per_game, p.last_gw_points, p.minutes, p.status, "
         "COALESCE(p.chance_next_round, 100) / 100.0 AS availability, "
         "s.raw_score, s.pick_score "
         "FROM players p LEFT JOIN pick_scores s ON s.player_id = p.player_id "
         "ORDER BY s.pick_score DESC NULLS LAST, p.total_points DESC",
     )
     con.close()
+
+    model = xpts.load_and_build()
+    for p in players:
+        extra = model.get(p["player_id"], {"xp": [], "cs": []})
+        p["xp"] = extra["xp"]
+        p["cs"] = extra["cs"]
 
     fixtures_by_team = {}
     for f in fixtures:

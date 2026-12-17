@@ -111,48 +111,54 @@ function nextFixture(team) {
 }
 
 // ---------- transfer planner ----------
-const EASE = { 1: 1.2, 2: 1.1, 3: 1.0, 4: 0.9, 5: 0.8 };
 
-// Players with under 450 minutes have no Pick Score. For the planner we give them a
-// cautious provisional score: their points per £m ranked inside their position, squeezed
-// into 0-50, so they can never look better than a solid regular.
-const PROVISIONAL_MAX = 50;
-let provisionalCache = null;
+// The planner ranks swaps by expected points (xPts) from the model in src/scoring/xpts.py:
+// the points we expect a player to score in the next games, given his playing time, his
+// attack and defence numbers, and how strong each opponent is. Price and total points
+// do not matter here, only what he is likely to score from now on.
+let plannerWindow = 5; // how many upcoming games the planner looks at (1, 3 or 5)
+const MIN_MINUTES_FOR_SUGGESTION = 270; // ignore players with a tiny sample (under 3 full games)
 
-function provisionalScore(player) {
-  if (!provisionalCache) {
-    provisionalCache = {};
-    for (const pos of ["GKP", "DEF", "MID", "FWD"]) {
-      const group = data.players.filter((p) => p.position === pos && p.price > 0);
-      const values = group.map((p) => p.total_points / p.price).sort((a, b) => a - b);
-      for (const p of group) {
-        const v = p.total_points / p.price;
-        const below = values.filter((x) => x < v).length;
-        provisionalCache[p.player_id] = (below / Math.max(values.length - 1, 1)) * PROVISIONAL_MAX;
-      }
-    }
+function xpts(player, games = plannerWindow) {
+  return (player.xp || []).slice(0, games).reduce((sum, value) => sum + value, 0);
+}
+
+function avgDifficulty(player, games = plannerWindow) {
+  const fixtures = teamsById[player.team_id].fixtures.slice(0, games);
+  return fixtures.length ? fixtures.reduce((sum, f) => sum + f.diff, 0) / fixtures.length : 3;
+}
+
+function avgCleanSheet(player, games = plannerWindow) {
+  const values = (player.cs || []).slice(0, games);
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
+}
+
+// a short, honest explanation for a swap, built from the numbers behind the model
+function swapReasons(out, incoming) {
+  const reasons = [];
+  if (out.availability < 1 || ["i", "d", "s", "u", "n"].includes(out.status)) {
+    reasons.push(`${out.name} is a doubt (${Math.round(out.availability * 100)}% chance to play)`);
   }
-  return provisionalCache[player.player_id] ?? 0;
-}
-
-function plannerScore(player) {
-  return player.pick_score ?? provisionalScore(player);
-}
-
-// how many upcoming games the planner looks at (1, 3 or 5), remembered in this page only
-let plannerWindow = 3;
-
-// how good a player looks for the next games: score x fixture ease x availability
-function outlook(player) {
-  const fixtures = teamsById[player.team_id].fixtures.slice(0, plannerWindow);
-  const ease = fixtures.length
-    ? fixtures.reduce((sum, f) => sum + EASE[f.diff] * (f.home ? 1.03 : 1), 0) / fixtures.length
-    : 1;
-  return plannerScore(player) * ease * (player.availability ?? 1);
+  const easier = avgDifficulty(out) - avgDifficulty(incoming);
+  if (easier >= 0.5) {
+    reasons.push(`easier fixtures (difficulty ${avgDifficulty(incoming).toFixed(1)} vs ${avgDifficulty(out).toFixed(1)})`);
+  }
+  if (incoming.position !== "FWD") {
+    const csIn = avgCleanSheet(incoming) * 100;
+    const csOut = avgCleanSheet(out) * 100;
+    if (csIn - csOut >= 5) reasons.push(`better clean-sheet chance (${Math.round(csIn)}% vs ${Math.round(csOut)}%)`);
+  }
+  const perGameIn = xpts(incoming) / plannerWindow;
+  const perGameOut = xpts(out) / plannerWindow;
+  if (!reasons.length || perGameIn - perGameOut >= 0.5) {
+    reasons.push(`expected ${perGameIn.toFixed(1)} pts per game vs ${perGameOut.toFixed(1)}`);
+  }
+  return reasons.join(" · ");
 }
 
 function plannerSuggestions() {
   const suggestions = [];
+  const minGain = 0.4 * plannerWindow; // at least 0.4 expected points per game
   for (const slot of allSlots()) {
     const current = playersById[squad[slot.id]];
     if (!current) continue;
@@ -165,13 +171,13 @@ function plannerSuggestions() {
     let best = null;
     for (const candidate of data.players) {
       if (candidate.position !== current.position || taken.has(candidate.player_id)) continue;
-      if (candidate.pick_score == null || candidate.price > budget) continue;
+      if ((candidate.minutes || 0) < MIN_MINUTES_FOR_SUGGESTION || candidate.price > budget) continue;
       if ((teamCounts[candidate.team_id] || 0) >= 3) continue;
-      if (!best || outlook(candidate) > outlook(best)) best = candidate;
+      if (!best || xpts(candidate) > xpts(best)) best = candidate;
     }
     if (!best) continue;
-    const gain = outlook(best) - outlook(current);
-    if (gain >= 3) suggestions.push({ slotId: slot.id, out: current, in: best, gain });
+    const gain = xpts(best) - xpts(current);
+    if (gain >= minGain) suggestions.push({ slotId: slot.id, out: current, in: best, gain });
   }
   return suggestions.sort((a, b) => b.gain - a.gain).slice(0, 5);
 }
@@ -191,11 +197,11 @@ function renderPlanner() {
       const sign = priceDiff > 0 ? "+" : "";
       return `
       <div class="plan-row">
-        <div class="plan-player out" data-info="${s.out.player_id}"><img src="${shirtUrl(outTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.out.name)}</strong><span>${outTeam.team_short} · ${s.out.pick_score == null ? `est. ${Math.round(provisionalScore(s.out))} (provisional)` : scoreText(s.out)} · <b>${gwLabel()}: ${gwPoints(s.out)}</b></span></div></div>
+        <div class="plan-player out" data-info="${s.out.player_id}"><img src="${shirtUrl(outTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.out.name)}</strong><span>${outTeam.team_short} · <b>${xpts(s.out).toFixed(1)} xPts</b> · ${gwLabel()}: ${gwPoints(s.out)}</span></div></div>
         <div class="plan-arrow">→</div>
-        <div class="plan-player" data-info="${s.in.player_id}" data-info-slot="${s.slotId}" data-info-in="1"><img src="${shirtUrl(inTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.in.name)}</strong><span>${inTeam.team_short} · ${scoreText(s.in)} · <b>${gwLabel()}: ${gwPoints(s.in)}</b></span></div></div>
+        <div class="plan-player" data-info="${s.in.player_id}" data-info-slot="${s.slotId}" data-info-in="1"><img src="${shirtUrl(inTeam.team_code)}" alt=""><div><strong>${escapeHtml(s.in.name)}</strong><span>${inTeam.team_short} · <b>${xpts(s.in).toFixed(1)} xPts</b> · ${gwLabel()}: ${gwPoints(s.in)}</span><span class="plan-why">${escapeHtml(swapReasons(s.out, s.in))}</span></div></div>
         <div class="plan-money">£${s.in.price.toFixed(1)}m<span>(${sign}${priceDiff.toFixed(1)})</span></div>
-        <div class="plan-gain">+${Math.round(s.gain)}</div>
+        <div class="plan-gain">+${s.gain.toFixed(1)}</div>
         <button class="swap" data-plan-swap="${s.slotId}" data-plan-in="${s.in.player_id}">Swap</button>
       </div>`;
     })
@@ -205,7 +211,7 @@ function renderPlanner() {
     <div class="plan-window" role="group" aria-label="Planning window">
       ${[1, 3, 5].map((n) => `<button type="button" class="${n === plannerWindow ? "active" : ""}" data-plan-window="${n}">Next ${n} ${n === 1 ? "game" : "games"}</button>`).join("")}
     </div>
-    <p class="plan-note">Best swaps for your next ${plannerWindow} ${plannerWindow === 1 ? "game" : "games"}, using Pick Score, fixtures and availability. Budget and the 3-players-per-club rule are respected. Players with too few minutes have no Pick Score, so they get a cautious provisional estimate (marked "est.") to avoid fake big gains.</p>
+    <p class="plan-note">Swaps ranked by <strong>expected points (xPts)</strong> over your next ${plannerWindow} ${plannerWindow === 1 ? "game" : "games"}. The model uses playing time, goals and assists chances, clean-sheet chances and how strong each opponent is. Price and past points are not counted, only what a player is likely to score. It is a prediction, not a promise. Budget and the 3-players-per-club rule are respected, and players with under 3 full games played are not suggested.</p>
     ${rows || `<div class="none">Your squad looks strong. No swap is clearly better right now.</div>`}`;
 }
 

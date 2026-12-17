@@ -549,7 +549,11 @@ function fillPickerFilters() {
   const prices = data.players.filter((p) => matchesPosition(p, activePosition)).map((p) => p.price);
   const highest = Math.floor(Math.max(...prices) / PRICE_STEP) * PRICE_STEP;
   const lowest = Math.min(...prices);
-  const options = [{ value: "", text: "Any price" }, { value: "all", text: "High to low" }];
+  const options = [
+    { value: "", text: "Any price" },
+    { value: "high", text: "High to low" },
+    { value: "low", text: "Low to high" },
+  ];
   for (let price = highest; price >= lowest; price -= PRICE_STEP) {
     options.push({ value: price, text: `Up to £${price.toFixed(1)}m` });
   }
@@ -575,7 +579,7 @@ function closePicker() {
 function renderPickerList() {
   const query = searchInput.value.trim().toLowerCase();
   const teamId = Number(teamFilter.value); // 0 means all teams
-  const maxPrice = Number(priceFilter.value) || Infinity; // "Any price" and "High to low" have no limit
+  const maxPrice = Number(priceFilter.value) || Infinity; // the first three choices have no limit
   const taken = new Set(
     Object.entries(squad).filter(([slot]) => slot !== activeSlot).map(([, id]) => id)
   );
@@ -592,8 +596,9 @@ function renderPickerList() {
       );
     });
 
-  // any choice in the price menu also sorts from most to least expensive
-  if (priceFilter.value) matches.sort((a, b) => b.price - a.price);
+  // "Low to high" sorts cheapest first; every other price choice sorts most expensive first
+  if (priceFilter.value === "low") matches.sort((a, b) => a.price - b.price);
+  else if (priceFilter.value) matches.sort((a, b) => b.price - a.price);
 
   if (!matches.length) {
     pickerList.innerHTML = `<div class="empty-list">No players found</div>`;

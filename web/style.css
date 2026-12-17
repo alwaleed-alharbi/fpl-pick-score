@@ -262,10 +262,15 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 }
 .close:hover { background: var(--line); }
 .picker input {
-  margin: 14px 0; height: 44px; padding: 0 14px; border-radius: var(--r-ctl); border: 1px solid var(--line);
+  margin: 14px 0; height: 44px; flex-shrink: 0; padding: 0 14px; border-radius: var(--r-ctl); border: 1px solid var(--line);
   background: var(--bg); font-size: 1rem;
 }
 .picker input:focus { background: #fff; border-color: var(--brand-3); }
+.picker-filters { display: flex; gap: 10px; margin-bottom: 12px; }
+.picker-filters select {
+  flex: 1; min-width: 0; height: 44px; padding: 0 12px; border-radius: var(--r-ctl); border: 1px solid var(--line);
+  background: var(--bg); color: var(--ink); font-size: 1rem; cursor: pointer;
+}
 .picker-list { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .player-row {
   display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; cursor: pointer;

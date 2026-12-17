@@ -34,6 +34,8 @@ const benchElement = $("bench");
 const statsElement = $("stats");
 const overlay = $("overlay");
 const searchInput = $("search");
+const teamFilter = $("teamFilter");
+const priceFilter = $("priceFilter");
 const pickerList = $("pickerList");
 const pickerTitle = $("pickerTitle");
 const detailOverlay = $("detailOverlay");
@@ -440,11 +442,31 @@ function closeDetail() {
 }
 
 // ---------- player picker ----------
+const PRICE_STEP = 0.5; // the price menu goes down in steps of £0.5m
+
+// Fill the two menus each time the picker opens, so prices fit the chosen position.
+function fillPickerFilters() {
+  const teams = [...data.teams].sort((a, b) => a.team_name.localeCompare(b.team_name));
+  teamFilter.innerHTML =
+    `<option value="">All teams</option>` +
+    teams.map((t) => `<option value="${t.team_id}">${escapeHtml(t.team_name)}</option>`).join("");
+
+  const prices = data.players.filter((p) => matchesPosition(p, activePosition)).map((p) => p.price);
+  const highest = Math.floor(Math.max(...prices) / PRICE_STEP) * PRICE_STEP;
+  const lowest = Math.min(...prices);
+  let options = `<option value="">Any price</option><option value="all">High to low</option>`;
+  for (let price = highest; price >= lowest; price -= PRICE_STEP) {
+    options += `<option value="${price}">Up to £${price.toFixed(1)}m</option>`;
+  }
+  priceFilter.innerHTML = options;
+}
+
 function openPicker(slotId, position) {
   activeSlot = slotId;
   activePosition = position;
   pickerTitle.textContent = position === "OUT" ? "Choose a substitute" : `Choose a ${position}`;
   searchInput.value = "";
+  fillPickerFilters();
   overlay.hidden = false;
   renderPickerList();
   searchInput.focus();
@@ -457,11 +479,14 @@ function closePicker() {
 
 function renderPickerList() {
   const query = searchInput.value.trim().toLowerCase();
+  const teamId = Number(teamFilter.value); // 0 means all teams
+  const maxPrice = Number(priceFilter.value) || Infinity; // "Any price" and "High to low" have no limit
   const taken = new Set(
     Object.entries(squad).filter(([slot]) => slot !== activeSlot).map(([, id]) => id)
   );
   const matches = data.players
     .filter((p) => matchesPosition(p, activePosition))
+    .filter((p) => (!teamId || p.team_id === teamId) && p.price <= maxPrice)
     .filter((p) => {
       const team = teamsById[p.team_id];
       return (
@@ -471,6 +496,9 @@ function renderPickerList() {
         team.team_short.toLowerCase().includes(query)
       );
     });
+
+  // any choice in the price menu also sorts from most to least expensive
+  if (priceFilter.value) matches.sort((a, b) => b.price - a.price);
 
   if (!matches.length) {
     pickerList.innerHTML = `<div class="empty-list">No players found</div>`;
@@ -861,6 +889,11 @@ function setupEvents() {
   searchInput.addEventListener("input", () => {
     if (activeSlot) renderPickerList();
   });
+  for (const menu of [teamFilter, priceFilter]) {
+    menu.addEventListener("change", () => {
+      if (activeSlot) renderPickerList();
+    });
+  }
   pickerList.addEventListener("click", (event) => {
     const row = event.target.closest(".player-row");
     if (!row || row.classList.contains("taken")) return;

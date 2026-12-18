@@ -392,6 +392,15 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 .compare-table tbody th { color: var(--muted); font-weight: 600; white-space: nowrap; }
 .compare-table td.best { font-weight: 800; color: var(--brand); background: var(--tint); }
 .compare-table .fixtures { flex-wrap: wrap; gap: 4px; }
+@media (max-width: 560px) {
+  .compare-card { padding: 16px 14px; }
+  .compare-table { font-size: 0.85rem; }
+  .compare-table th, .compare-table td { padding: 8px 5px; }
+  .compare-table thead th { min-width: 0; font-size: 0.72rem; overflow-wrap: anywhere; }
+  .compare-table thead img { width: 44px; height: 56px; }
+  .compare-table tbody th { white-space: normal; font-size: 0.78rem; width: 22%; }
+  .compare-table .chip { padding: 3px 5px; font-size: 0.66rem; }
+}
 .compare-results .player-row { width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; }
 .league-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
 .league-group { margin-bottom: 24px; }
@@ -556,6 +565,11 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
   .brand-name { display: none; }
   .nav { flex: 1; justify-content: space-between; }
   .nav a { flex: 1; text-align: center; padding: 8px 6px; font-size: 0.85rem; }
+}
+/* five menu links on a small phone: tighter gaps and text, so no link is cut ("My T...") */
+@media (max-width: 420px) {
+  .nav { gap: 0; }
+  .nav a { padding: 8px 2px; font-size: 0.76rem; letter-spacing: -0.01em; }
 }
 @media (max-width: 700px) {
   .news-top .news-time { flex-basis: 100%; text-align: left; }

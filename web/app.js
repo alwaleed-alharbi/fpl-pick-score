@@ -814,10 +814,12 @@ const COMPARE_ROWS = [
 ];
 
 // ---------- radar ("diamond") chart, issue #63 ----------
+// [name in the table, unit, decimals, short name on the chart (short so it stays readable on a phone)]
 const RADAR_LABELS = {
-  xpts: ["xPts (next 5)", "pts", 1], goals: ["Goal threat", "xG/90", 2], chances: ["Chances created", "xA/90", 2],
-  bonus: ["Bonus", "per 90", 2], minutes: ["Minutes", "last 5 avg", 0], form: ["Form", "pts last 5", 1],
-  defence: ["Defensive work", "per 90", 1], value: ["Value", "xPts per £m", 2],
+  xpts: ["xPts (next 5)", "pts", 1, "xPts"], goals: ["Goal threat", "xG/90", 2, "Goals"],
+  chances: ["Chances created", "xA/90", 2, "Chances"], bonus: ["Bonus", "per 90", 2, "Bonus"],
+  minutes: ["Minutes", "last 5 avg", 0, "Minutes"], form: ["Form", "pts last 5", 1, "Form"],
+  defence: ["Defensive work", "per 90", 1, "Defence"], value: ["Value", "xPts per £m", 2, "Value"],
 };
 // one colour AND one line style per player, so the layers can be told apart without colour
 const RADAR_STYLES = [
@@ -842,7 +844,7 @@ function radarSvg(chosen) {
     const [x, y0] = radarPoint(i, n, 112, cx, cy, r);
     const side = Math.abs(x - cx) < 5 ? "middle" : x > cx ? "start" : "end";
     const y = side === "middle" ? y0 + (y0 < cy ? -14 : 14) : y0; // top and bottom names a bit further out
-    return `<text x="${x}" y="${y}" text-anchor="${side}" dominant-baseline="middle" class="radar-label">${RADAR_LABELS[stat][0]}</text>`;
+    return `<text x="${x}" y="${y}" text-anchor="${side}" dominant-baseline="middle" class="radar-label">${RADAR_LABELS[stat][3]}</text>`;
   }).join("");
   const layers = chosen.map((p, i) => ({ p, style: RADAR_STYLES[i] })).filter(({ p }) => !radarHidden.has(p.player_id));
   const shapes = layers.map(({ p, style }) => `

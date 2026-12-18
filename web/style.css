@@ -411,6 +411,10 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 .radar-table th, .radar-table td { padding: 7px 6px; }
 .radar-table tbody th { white-space: normal; }
 .radar-table tbody th span { display: block; }
+@media (max-width: 560px) {
+  .radar-label { font-size: 32px; }   /* the chart is drawn at about half size on a phone */
+  .radar-scale { font-size: 22px; }
+}
 @media (max-width: 900px) {
   .radar-layout { grid-template-columns: 1fr; }
   .radar-svg { max-width: 560px; margin: 0 auto; }

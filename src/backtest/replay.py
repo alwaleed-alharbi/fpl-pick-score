@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from backtest import baselines  # noqa: E402
 from scoring import xpts  # noqa: E402  (the same model the website uses)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,6 +73,9 @@ def predict_gameweek(bootstrap, fixtures, history, gw):
         actual[element["id"]] = {
             "points": sum(r["total_points"] for r in this_gw),
             "minutes": sum(r["minutes"] for r in this_gw),
+            # the two simple predictions, times the number of games he plays this GW
+            "ppg": baselines.points_per_game(rows, gw) * len(this_gw),
+            "form": baselines.form(rows, gw) * len(this_gw),
         }
 
     snapshot = {"teams": bootstrap["teams"], "elements": elements}
@@ -91,6 +95,8 @@ def predict_gameweek(bootstrap, fixtures, history, gw):
             "position": xpts.POSITIONS[player["element_type"]],
             "minutes_before": player["minutes"],
             "predicted": round(predicted, 2),
+            "ppg": round(actual[player["id"]]["ppg"], 2),
+            "form": round(actual[player["id"]]["form"], 2),
             "actual": actual[player["id"]]["points"],
             "actual_minutes": actual[player["id"]]["minutes"],
         })

@@ -8,6 +8,7 @@ from backtest import baselines, metrics, replay, save_ep_next  # noqa: E402
 
 def game(rnd, points, minutes=90, fixture=None, home=True, **stats):
     row = {stat: 0 for stat in replay.SUMMED_STATS}
+    row["defensive_contribution"] = 0
     row.update({"round": rnd, "total_points": points, "minutes": minutes, "starts": int(minutes >= 60),
                 "fixture": fixture or rnd, "was_home": home, **stats})
     return row
@@ -16,7 +17,7 @@ def game(rnd, points, minutes=90, fixture=None, home=True, **stats):
 # ---------- the no-leakage rule ----------
 def test_player_before_ignores_the_gameweek_itself_and_later():
     rows = [game(1, 2), game(2, 6), game(3, 15), game(4, 20)]
-    player = replay.player_before({"id": 1}, rows, gw=3)
+    player = replay.player_before({"id": 1, "element_type": 2}, rows, gw=3)
     assert player["total_points"] == 8  # only GW1 + GW2
     assert player["minutes"] == 180
 

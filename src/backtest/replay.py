@@ -53,6 +53,7 @@ def player_before(element, rows, gw):
         "expected_goals_conceded_per_90": totals["expected_goals_conceded"] / mins90 if mins90 else 0,
         "chance_of_playing_next_round": None,  # past injury news is not available
         "status": "a",
+        **xpts.defensive_summary(rows, xpts.POSITIONS[element["element_type"]], before_round=gw),
     }
 
 

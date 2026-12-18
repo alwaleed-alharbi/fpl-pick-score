@@ -30,6 +30,10 @@ CS_PTS = {"GKP": 4, "DEF": 4, "MID": 1, "FWD": 0}
 POSITIONS = {1: "GKP", 2: "DEF", 3: "MID", 4: "FWD"}
 RECENT_GAMES = 5             # "recent form" = the player's last 5 team games
 RECENT_WEIGHT = 0.7          # how much those count against the whole season (chosen on GW6-10 only)
+# Defensive contribution: 2 points when a player reaches this many defensive actions in a game
+# (DEF: clearances, blocks, interceptions, tackles; MID/FWD: the same plus recoveries)
+DC_THRESHOLD = {"DEF": 10, "MID": 12, "FWD": 12}
+DC_POINTS = 2
 
 
 def expected_floor_half(lam):
@@ -94,7 +98,7 @@ def position_priors(bootstrap):
             continue
         pos = POSITIONS[p["element_type"]]
         s = sums.setdefault(pos, {"m": 0.0, "xg": 0.0, "xa": 0.0, "extra": 0.0, "saves": 0.0,
-                                  "bonus": 0.0, "bps": 0.0})
+                                  "bonus": 0.0, "bps": 0.0, "dc_hits": 0, "dc_games": 0})
         m = p["minutes"] / 90
         s["m"] += m
         s["xg"] += float(p["expected_goals"] or 0)
@@ -103,7 +107,12 @@ def position_priors(bootstrap):
         s["saves"] += p["saves"]
         s["bonus"] += p["bonus"]
         s["bps"] += p["bps"]
-    return {pos: {k: (v / s["m"] if k != "m" else v) for k, v in s.items()} for pos, s in sums.items()}
+        s["dc_hits"] += p.get("dc_hits", 0)
+        s["dc_games"] += p.get("dc_games", 0)
+    priors = {pos: {k: (v / s["m"] if k != "m" else v) for k, v in s.items()} for pos, s in sums.items()}
+    for pos, s in sums.items():  # share of 60-minute games that reach the threshold
+        priors[pos]["dc_rate"] = s["dc_hits"] / s["dc_games"] if s["dc_games"] else 0.0
+    return priors
 
 
 def extra_points(p):
@@ -119,7 +128,26 @@ def extra_points(p):
         + p["saves"] / 3 + p["penalties_saved"] * 5 - p["penalties_missed"] * 2
         - p["yellow_cards"] - 3 * p["red_cards"] - 2 * p["own_goals"]
     )
-    return p["total_points"] - explained - p["bonus"]
+    return p["total_points"] - explained - p["bonus"] - p.get("dc_points", 0)
+
+
+def defensive_summary(rows, position, before_round=None):
+    """How often the player reached the defensive contribution threshold (earlier rounds only).
+
+    dc_games = games where he played 60+ minutes, dc_hits = how many of those reached the
+    threshold, dc_points = all defensive contribution points he has earned so far.
+    """
+    threshold = DC_THRESHOLD.get(position)
+    earlier = [r for r in rows if before_round is None or r["round"] < before_round]
+    if threshold is None:  # goalkeepers do not get these points
+        return {"dc_points": 0, "dc_hits": 0, "dc_games": 0}
+    hit = [r["minutes"] > 0 and r["defensive_contribution"] >= threshold for r in earlier]
+    full = [r["minutes"] >= 60 for r in earlier]
+    return {
+        "dc_points": DC_POINTS * sum(hit),
+        "dc_hits": sum(h and f for h, f in zip(hit, full)),
+        "dc_games": sum(full),
+    }
 
 
 def recent_form(rows, before_round=None):
@@ -171,6 +199,10 @@ def player_xpts(p, games, teams, avg_att, avg_def, priors, recent=None):
     bps90 = shrink(p["bps"], mins90, prior["bps"])
     bonus90 = prior["bonus"] * max(bps90, 0) / max(prior["bps"], 1)
     league_cs = math.exp(-avg_def)  # an average team's clean-sheet chance
+    # Defensive contribution: his hit rate in 60-minute games, pulled towards his position's rate
+    dc_chance = 0.0
+    if pos in DC_THRESHOLD and "dc_games" in p:
+        dc_chance = (p["dc_hits"] + SHRINK * prior.get("dc_rate", 0)) / (p["dc_games"] + SHRINK)
     base_attack = max(team["attack"], 0.1)
 
     xps, cs_list = [], []
@@ -189,6 +221,7 @@ def player_xpts(p, games, teams, avg_att, avg_def, priors, recent=None):
             + extra90 * frac
             # more bonus in games where he is likely to score (attackers) or keep a clean sheet (defence)
             + bonus90 * frac * (cs / league_cs if pos in ("GKP", "DEF") else att_mult)
+            + DC_POINTS * dc_chance * p60
         )
         xps.append(round(max(points, 0.0), 2))
         cs_list.append(round(cs, 3) if pos != "FWD" else 0.0)
@@ -203,9 +236,13 @@ def build_xpts(bootstrap, fixtures, history=None):
     """
     teams, avg_att, avg_def = team_strengths(bootstrap, fixtures)
     games = upcoming(fixtures)
-    priors = position_priors(bootstrap)
+    elements = bootstrap["elements"]
+    if history:  # add each player's defensive contribution record
+        elements = [{**p, **defensive_summary(history.get(str(p["id"]), []), POSITIONS[p["element_type"]])}
+                    for p in elements]
+    priors = position_priors({**bootstrap, "elements": elements})
     out = {}
-    for p in bootstrap["elements"]:
+    for p in elements:
         recent = recent_form(history.get(str(p["id"]), [])) if history else None
         xp, cs = player_xpts(p, games.get(p["team"], []), teams, avg_att, avg_def, priors, recent)
         out[p["id"]] = {"xp": xp, "cs": cs}

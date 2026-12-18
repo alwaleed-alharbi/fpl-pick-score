@@ -77,8 +77,8 @@ def test_each_upcoming_game_gets_a_value():
 
 
 # ---- recent form (issue #57) ----
-def game(rnd, minutes):
-    return {"round": rnd, "minutes": minutes}
+def game(rnd, minutes, actions=0):
+    return {"round": rnd, "minutes": minutes, "defensive_contribution": actions}
 
 
 def test_recent_form_uses_only_the_last_five_earlier_games():
@@ -107,3 +107,18 @@ def test_no_history_still_works():
 def test_higher_bps_means_more_bonus():
     out = run([player(1, 1, bps=150), player(2, 1, bps=450)])  # same player, different BPS
     assert out[2]["xp"][0] > out[1]["xp"][0]
+
+
+def test_defensive_contribution_counts_only_earlier_full_games():
+    rows = [game(1, 90, 12), game(2, 90, 3), game(3, 30, 11), game(4, 90, 15)]
+    dc = xpts.defensive_summary(rows, "DEF", before_round=4)  # round 4 is ignored
+    assert dc == {"dc_points": 4, "dc_hits": 1, "dc_games": 2}  # 30-min game earns points but is not a full game
+    assert xpts.defensive_summary(rows, "GKP")["dc_points"] == 0  # keepers never get them
+
+
+def test_defender_who_often_reaches_the_threshold_scores_more():
+    boot, fixtures = world([player(1, 1), player(2, 1)])  # two identical defenders
+    busy = [game(r, 90, 14) for r in range(1, 6)]
+    quiet = [game(r, 90, 3) for r in range(1, 6)]
+    out = xpts.build_xpts(boot, fixtures, {"1": busy, "2": quiet})
+    assert out[1]["xp"][0] > out[2]["xp"][0]

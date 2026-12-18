@@ -14,7 +14,7 @@ import duckdb
 # Make "import ingestion" etc. work when this file is run directly
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from backtest import save_ep_next  # noqa: E402
+from backtest import fetch_history, save_ep_next  # noqa: E402
 from export import export_web_data  # noqa: E402
 from ingestion import fetch_fpl  # noqa: E402
 from news import collect_news  # noqa: E402
@@ -46,6 +46,11 @@ def build_database():
 def main():
     print("1/5 Downloading FPL data...")
     download()
+    print("   + game-by-game history for recent form (optional: without it xPts uses season numbers)...")
+    try:
+        fetch_history.main()
+    except Exception as error:
+        print(f"History step skipped: {error}")
     print("2/5 Building tables and Pick Scores...")
     build_database()
     print("3/5 Exporting website data...")

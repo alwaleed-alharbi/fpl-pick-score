@@ -128,15 +128,32 @@ Results for regular players (60+ minutes per gameweek before the gameweek), 1,61
 
 | Method | Average error (points) | Bias | Rank correlation | Top-10 picks in real top 10 |
 |---|---|---|---|---|
-| **xPts** | **2.57** | +0.34 | 0.16 | **15%** |
+| **xPts** | **2.51** | +0.19 | **0.21** | **16%** |
 | Points per game | 2.69 | +0.54 | 0.15 | 10% |
 | Form | 2.65 | +0.31 | 0.18 | 11% |
 
 What it means:
-- xPts has the smallest error and finds more of the real top scorers than the simple rules. By position it has the smallest error for goalkeepers, defenders and midfielders; for forwards all three methods are about equal.
-- It is too optimistic, by about 0.3 points a player: most for midfielders (+0.52) and defenders (+0.40). Goalkeepers are underrated (−0.41). This is the next thing to improve.
-- Ranking one single gameweek is hard for every method (correlation about 0.16): one goal changes everything, so xPts is most useful over several games.
+- xPts has the smallest error and finds more of the real top scorers than the simple rules. By position it has the smallest error everywhere.
+- Ranking one single gameweek is hard for every method (correlation about 0.2): one goal changes everything, so xPts is most useful over several games.
 - Past injury news is not available, so the backtest model did not know who was injured. The real app does.
+
+### Improving the model (issue #57)
+
+The first backtest showed xPts was too optimistic (+0.34 points), most for midfielders (+0.52) and defenders (+0.40). Looking closer, the extra points came almost only from **regular players who then did not play** (injury, rotation): for players who did play, the model was right on average. So the fix was to predict **playing time** better, not to cut everyone's points.
+
+Two changes were tested. Settings were chosen on **GW6-10 only** and checked on **GW11-15**, weeks they were never tuned on (a train/test split, to avoid overfitting):
+
+1. **Recent form (kept):** playing time now mixes the whole season (30%) with the **last 5 games** (70%): average minutes, how often he played and how often he played 60+ minutes. Appearance points now use the real chance of playing and of reaching 60 minutes.
+2. **A correction factor per position (rejected):** learned on GW6-10, it lowered the error on GW11-15 a little but overcorrected midfielders (+0.16 to -0.35) and cut the top-10 hit rate from 14% to 8%. Worse picks, so it is not used. See `src/backtest/calibration.py`.
+
+Before and after recent form, on the test weeks GW11-15 (regular players):
+
+| | Average error | Bias | Rank correlation | Top-10 hit rate |
+|---|---|---|---|---|
+| Before | 2.58 | +0.37 | 0.13 | 14% |
+| **After** | **2.50** | **+0.17** | **0.18** | 14% |
+
+Midfielders improved the most (bias +0.38 to +0.16, rank correlation 0.07 to 0.18). Not everything improved: the top-10 hit rate stayed the same, goalkeepers did not change (they almost always play), and the simple form rule still ranks slightly better on these 5 weeks (0.21). The model stays a little optimistic, mostly because the backtest has no injury news.
 
 FPL does not keep its own past predictions (`ep_next`), so the daily refresh now saves them to `data/ep_next_log.csv`, to compare with xPts in future weeks.
 
@@ -147,7 +164,11 @@ python src/backtest/fetch_history.py   # game-by-game history from the FPL API
 python src/backtest/replay.py          # predictions for past gameweeks
 python src/backtest/metrics.py         # the accuracy table
 python src/backtest/chart.py           # the chart above
+python src/backtest/calibration.py     # the per-position factor test (train/test split)
+python src/backtest/compare.py data/processed/backtest_predictions_before.csv   # before vs after a change
 ```
+
+To compare a change, copy `backtest_predictions.csv` to `backtest_predictions_before.csv` before you change the model, then re-run `replay.py`.
 
 ## How the Price Changes page works
 

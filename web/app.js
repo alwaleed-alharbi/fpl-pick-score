@@ -793,6 +793,7 @@ function renderCompare() {
       </label>
       <div class="compare-results" id="compareResults"></div>
     </section>
+    <section class="compare-card compare-radar-card" id="compareRadar" hidden></section>
     <section class="compare-card compare-table-card" id="compareTable" hidden></section>`;
   renderCompareChips();
   renderCompareResults();
@@ -812,9 +813,101 @@ const COMPARE_ROWS = [
   { label: "Last gameweek points", better: "high", value: (p) => p.last_gw_points ?? 0, text: (p) => p.last_gw_points ?? 0 },
 ];
 
+// ---------- radar ("diamond") chart, issue #63 ----------
+// [name in the table, unit, decimals, short name on the chart (short so it stays readable on a phone)]
+const RADAR_LABELS = {
+  xpts: ["xPts (next 5)", "pts", 1, "xPts"], goals: ["Goal threat", "xG/90", 2, "Goals"],
+  chances: ["Chances created", "xA/90", 2, "Chances"], bonus: ["Bonus", "per 90", 2, "Bonus"],
+  minutes: ["Minutes", "last 5 avg", 0, "Minutes"], form: ["Form", "pts last 5", 1, "Form"],
+  defence: ["Defensive work", "per 90", 1, "Defence"], value: ["Value", "xPts per £m", 2, "Value"],
+};
+// one colour AND one line style per player, so the layers can be told apart without colour
+const RADAR_STYLES = [
+  { color: "#0b3d2e", dash: "" },
+  { color: "#c2410c", dash: "8 5" },
+  { color: "#2563eb", dash: "2 5" },
+];
+const RADAR = { cx: 380, cy: 300, r: 200 }; // room around the circle for the corner names
+let radarHidden = new Set(); // player ids whose layer is switched off
+
+function radarSvg(chosen) {
+  const stats = data.radar_stats;
+  const n = stats.length;
+  const { cx, cy, r } = RADAR;
+  const rings = [25, 50, 75, 100].map((v) =>
+    `<polygon points="${radarPolygon(stats.map(() => v), cx, cy, r)}" class="radar-ring"></polygon>`).join("");
+  const spokes = stats.map((_, i) => {
+    const [x, y] = radarPoint(i, n, 100, cx, cy, r);
+    return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" class="radar-ring"></line>`;
+  }).join("");
+  const labels = stats.map((stat, i) => {
+    const [x, y0] = radarPoint(i, n, 112, cx, cy, r);
+    const side = Math.abs(x - cx) < 5 ? "middle" : x > cx ? "start" : "end";
+    const y = side === "middle" ? y0 + (y0 < cy ? -14 : 14) : y0; // top and bottom names a bit further out
+    return `<text x="${x}" y="${y}" text-anchor="${side}" dominant-baseline="middle" class="radar-label">${RADAR_LABELS[stat][3]}</text>`;
+  }).join("");
+  const layers = chosen.map((p, i) => ({ p, style: RADAR_STYLES[i] })).filter(({ p }) => !radarHidden.has(p.player_id));
+  const shapes = layers.map(({ p, style }) => `
+    <polygon points="${radarPolygon(p.radar[1], cx, cy, r)}" fill="${style.color}" fill-opacity="0.14"
+      stroke="${style.color}" stroke-width="3" stroke-dasharray="${style.dash}" stroke-linejoin="round"></polygon>`).join("");
+  const dots = layers.map(({ p, style }) => p.radar[1].map((score, i) => {
+    const [x, y] = radarPoint(i, n, score, cx, cy, r);
+    return `<circle cx="${x}" cy="${y}" r="4.5" fill="${style.color}"></circle>`;
+  }).join("")).join("");
+  return `
+    <svg viewBox="0 0 760 600" class="radar-svg" role="img"
+      aria-label="Radar chart comparing ${chosen.map((p) => escapeHtml(p.name)).join(", ")} on ${n} stats; the table next to it has the numbers">
+      ${rings}${spokes}${shapes}${dots}${labels}
+      <text x="${cx + 8}" y="${cy - r / 2 + 16}" class="radar-scale">50</text>
+      <text x="${cx + 8}" y="${cy - r + 18}" class="radar-scale">100</text>
+    </svg>`;
+}
+
+function renderCompareRadar(chosen) {
+  const box = $("compareRadar");
+  box.hidden = chosen.length < 2 || !data.radar_stats || chosen.some((p) => !p.radar);
+  if (box.hidden) return;
+  const stats = data.radar_stats;
+  const legend = chosen.map((p, i) => {
+    const on = !radarHidden.has(p.player_id);
+    const team = teamsById[p.team_id];
+    return `
+      <button type="button" class="radar-player ${on ? "" : "off"}" data-radar-toggle="${p.player_id}"
+        aria-pressed="${on}" style="--layer:${RADAR_STYLES[i].color}">
+        <svg viewBox="0 0 36 12" class="radar-swatch" aria-hidden="true"><line x1="2" y1="6" x2="34" y2="6"
+          stroke="${RADAR_STYLES[i].color}" stroke-width="4" stroke-dasharray="${RADAR_STYLES[i].dash}"></line></svg>
+        <span class="who"><strong>${escapeHtml(p.name)}</strong><span>${team.team_short} · £${p.price.toFixed(1)}m</span></span>
+        <span class="state">${on ? "Shown" : "Hidden"}</span>
+      </button>`;
+  }).join("");
+  const rows = stats.map((stat, s) => {
+    const [label, unit, decimals] = RADAR_LABELS[stat];
+    const best = bestIndexes(chosen.map((p) => p.radar[0][s]), "high");
+    return `<tr><th scope="row">${label} <span>${unit}</span></th>${chosen.map((p, i) =>
+      `<td class="${best.includes(i) ? "best" : ""}">${p.radar[0][s].toFixed(decimals)}</td>`).join("")}</tr>`;
+  }).join("");
+  box.innerHTML = `
+    <h2>Shape of each player</h2>
+    <p class="plan-note">Each layer is one player. Further out is better: 100 on a corner = the best ${comparePosition} in the league on that stat (players with 450+ minutes).</p>
+    <div class="radar-layout">
+      ${radarSvg(chosen)}
+      <div class="radar-side">
+        <p class="radar-hint">Tap a player to show or hide their layer</p>
+        <div class="radar-legend">${legend}</div>
+      </div>
+      <div class="compare-scroll radar-numbers">
+        <table class="compare-table radar-table">
+          <thead><tr><td></td>${chosen.map((p, i) => `<th scope="col" style="color:${RADAR_STYLES[i].color}">${escapeHtml(p.name)}</th>`).join("")}</tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
 function renderCompareTable() {
   const box = $("compareTable");
   const chosen = compareIds.map((id) => playersById[id]).filter(Boolean);
+  renderCompareRadar(chosen);
   box.hidden = chosen.length < 2;
   if (box.hidden) return;
   const rows = COMPARE_ROWS.map((row) => {
@@ -1170,6 +1263,15 @@ function setupEvents() {
     const pos = event.target.closest("[data-compare-pos]");
     const add = event.target.closest("[data-compare-add]");
     const remove = event.target.closest("[data-compare-remove]");
+    const toggle = event.target.closest("[data-radar-toggle]");
+    if (toggle) {
+      const id = Number(toggle.dataset.radarToggle);
+      if (radarHidden.has(id)) radarHidden.delete(id);
+      else radarHidden.add(id);
+      renderCompareTable();
+      $("compareRadar").querySelector(`[data-radar-toggle="${id}"]`)?.focus(); // keep keyboard focus
+      return;
+    }
     if (pos) {
       if (pos.dataset.comparePos === comparePosition) return;
       comparePosition = pos.dataset.comparePos;

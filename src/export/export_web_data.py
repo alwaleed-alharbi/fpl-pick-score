@@ -7,6 +7,7 @@ import duckdb
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from export import radar  # noqa: E402
 from scoring import xpts  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,6 +59,15 @@ def main():
         p["xp"] = extra["xp"]
         p["cs"] = extra["cs"]
 
+    # the 8 corners of the Compare page radar chart (issue #63)
+    bootstrap = xpts.latest_raw("bootstrap_static")
+    try:
+        history = xpts.latest_raw("history")
+    except FileNotFoundError:
+        history = {}  # no history yet: recent minutes and form count as 0
+    elements = {e["id"]: e for e in bootstrap["elements"]}
+    radar.add_radar(players, elements, history)
+
     fixtures_by_team = {}
     for f in fixtures:
         fixtures_by_team.setdefault(f["team_id"], []).append(
@@ -76,6 +86,7 @@ def main():
         "last_gameweek": current_gameweek(),
         "teams": teams,
         "players": players,
+        "radar_stats": radar.STATS,
     }
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(data, default=str), encoding="utf-8")

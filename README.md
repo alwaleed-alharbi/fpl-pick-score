@@ -26,7 +26,7 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 | `sql` | SQL queries |
 | `tests` | Automated tests |
 | `app` and `.streamlit` | First Streamlit data explorer |
-| `src/export` | Writes the data the website reads (`web/data/players.json`) |
+| `src/export` | Writes the data the website reads (`web/data/players.json`), including the radar chart scores |
 | `src/server` | Small local server for the website and the FPL team import (`--lan` opens it on your phone over Wi-Fi) |
 | `src/prices` | Predicts price rises and falls from transfer trends (`web/data/prices.json`) |
 | `src/scoring/xpts.py` | Expected points (xPts) model that powers the transfer planner |
@@ -245,6 +245,28 @@ points side by side. The best value in each row is **bold**: more is better, exc
 where less is better. Ties are all bold, and when everyone is equal nothing is bold. The rule lives in
 `web/compare.js` and is tested in `tests/compare.test.js` (`node --test tests/*.test.js`, no installs needed).
 
+**Radar chart (issue #63).** Under the search, a radar ("diamond") chart draws each player as a coloured layer
+on the same 8 corners, so you can see at a glance where each one is stronger:
+
+| Corner | What it measures |
+|---|---|
+| xPts | expected points in the next 5 games (the transfer planner's model) |
+| Goals | expected goals (xG) per 90 minutes |
+| Chances | expected assists (xA) per 90 minutes |
+| Bonus | bonus points per 90 minutes |
+| Minutes | average minutes in the last 5 games |
+| Form | average points in the last 5 games |
+| Defence | defensive contributions (tackles, blocks, interceptions, recoveries) per 90 minutes |
+| Value | xPts for the next 5 games per £1m of price |
+
+Each corner is a 0-100 score: **100 = the best player of the same position** on that stat. Only players with
+450+ minutes (about 5 full games) can set the 100, so a lucky cameo cannot; anyone above it is capped at 100.
+The scores are worked out in Python (`src/export/radar.py`, tested in `tests/test_radar.py`) and saved in
+`players.json` as two short lists per player, with the 8 names written once (`radar_stats`) to keep the file small.
+Each player also has their own line style (solid, dashed, dotted), so the layers can be told apart without colour.
+Tap a player to hide or show their layer; the table under the chart shows the real numbers, best in bold.
+Keepers have almost nothing on Goals, Chances and Defence; different corners per position can come later.
+
 ## How the Price Changes page works
 
 FPL's real price algorithm is secret, so this page is a **prediction**, not a fact. `src/prices/build_prices.py` reads the official FPL data (net transfers this gameweek, ownership, price) and ranks players by net transfers as a share of all managers. Strong one-sided pressure is labelled **Likely**; a weaker signal is **Unverified**. Players owned by under 0.5% of managers or unavailable are skipped. It runs in the daily refresh and can be run alone with `python src/prices/build_prices.py`.
@@ -292,3 +314,4 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ Site online for free: GitHub Pages, with a Cloudflare Worker for Team ID import
 - ✅ Backtest: xPts measured against past gameweeks and simple baselines
 - ✅ Compare page: 2 or 3 players of the same position side by side, best value in bold
+- ✅ Radar chart on the Compare page: each player as a layer on 8 corners, scored 0-100 against the best in the position

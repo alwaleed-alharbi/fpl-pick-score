@@ -93,19 +93,22 @@ def position_priors(bootstrap):
         if p["minutes"] < 450:
             continue
         pos = POSITIONS[p["element_type"]]
-        s = sums.setdefault(pos, {"m": 0.0, "xg": 0.0, "xa": 0.0, "extra": 0.0, "saves": 0.0})
+        s = sums.setdefault(pos, {"m": 0.0, "xg": 0.0, "xa": 0.0, "extra": 0.0, "saves": 0.0,
+                                  "bonus": 0.0, "bps": 0.0})
         m = p["minutes"] / 90
         s["m"] += m
         s["xg"] += float(p["expected_goals"] or 0)
         s["xa"] += float(p["expected_assists"] or 0)
         s["extra"] += extra_points(p)
         s["saves"] += p["saves"]
+        s["bonus"] += p["bonus"]
+        s["bps"] += p["bps"]
     return {pos: {k: (v / s["m"] if k != "m" else v) for k, v in s.items()} for pos, s in sums.items()}
 
 
 def extra_points(p):
-    """Bonus and defensive-contribution style points a player earned, found by subtracting
-    everything the model explains from his real total (what is left is bonus + the rest)."""
+    """Points the model does not predict on their own yet, found by subtracting everything
+    it explains (and the bonus, which now has its own prediction) from his real total."""
     pos = POSITIONS[p["element_type"]]
     starts = p["starts"] or 0
     explained = (
@@ -116,7 +119,7 @@ def extra_points(p):
         + p["saves"] / 3 + p["penalties_saved"] * 5 - p["penalties_missed"] * 2
         - p["yellow_cards"] - 3 * p["red_cards"] - 2 * p["own_goals"]
     )
-    return p["total_points"] - explained
+    return p["total_points"] - explained - p["bonus"]
 
 
 def recent_form(rows, before_round=None):
@@ -139,7 +142,7 @@ def recent_form(rows, before_round=None):
 def player_xpts(p, games, teams, avg_att, avg_def, priors, recent=None):
     """Return (xpts per upcoming game, clean-sheet chance per game) for one player."""
     pos = POSITIONS[p["element_type"]]
-    prior = priors.get(pos, {"xg": 0.1, "xa": 0.1, "extra": 0.3, "saves": 0.0})
+    prior = priors.get(pos, {"xg": 0.1, "xa": 0.1, "extra": 0.1, "saves": 0.0, "bonus": 0.2, "bps": 15.0})
     mins90 = p["minutes"] / 90
     team = teams[p["team"]]
     start_rate = min((p["starts"] or 0) / team["games"], 1.0)
@@ -163,6 +166,11 @@ def player_xpts(p, games, teams, avg_att, avg_def, priors, recent=None):
     xa90 = shrink(float(p["expected_assists"] or 0), mins90, prior["xa"])
     extra90 = shrink(extra_points(p), mins90, prior["extra"])
     saves90 = shrink(p["saves"], mins90, prior["saves"]) if pos == "GKP" else 0.0
+    # Bonus comes from BPS, FPL's per-game performance score (Opta actions). BPS is steadier
+    # than bonus itself, so: his BPS compared with his position's average, times that average bonus.
+    bps90 = shrink(p["bps"], mins90, prior["bps"])
+    bonus90 = prior["bonus"] * max(bps90, 0) / max(prior["bps"], 1)
+    league_cs = math.exp(-avg_def)  # an average team's clean-sheet chance
     base_attack = max(team["attack"], 0.1)
 
     xps, cs_list = [], []
@@ -179,6 +187,8 @@ def player_xpts(p, games, teams, avg_att, avg_def, priors, recent=None):
             + (-expected_floor_half(ga) * p60 if pos in ("GKP", "DEF") else 0)
             + (saves90 * frac * (ga / max(team["defence"], 0.1)) / 3 if pos == "GKP" else 0)
             + extra90 * frac
+            # more bonus in games where he is likely to score (attackers) or keep a clean sheet (defence)
+            + bonus90 * frac * (cs / league_cs if pos in ("GKP", "DEF") else att_mult)
         )
         xps.append(round(max(points, 0.0), 2))
         cs_list.append(round(cs, 3) if pos != "FWD" else 0.0)

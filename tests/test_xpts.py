@@ -134,3 +134,18 @@ def test_saves_only_count_in_full_threes():
 def test_minus_points_follow_fpl_rules():
     p = player(1, 1, yellow_cards=2, red_cards=1, own_goals=1, penalties_missed=0, penalties_saved=1)
     assert xpts.minus_points(p) == -2 - 3 - 2 + 5
+
+
+# ---- bookmaker odds (issue #61) ----
+def test_odds_change_the_clean_sheet_chance():
+    boot, fixtures = world([player(1, 1)])  # team 1 plays at home against team 3 next
+    tight = xpts.build_xpts(boot, fixtures, odds={(1, 3): (1.0, 0.2)})  # bookies: team 3 hardly scores
+    open_game = xpts.build_xpts(boot, fixtures, odds={(1, 3): (1.5, 2.5)})  # bookies: team 3 scores a lot
+    assert tight[1]["cs"][0] > open_game[1]["cs"][0]
+    assert tight[1]["xp"][0] > open_game[1]["xp"][0]  # a defender: clean sheets matter
+
+
+def test_matches_without_odds_use_team_strength():
+    boot, fixtures = world([player(1, 1)])
+    other_match = {(4, 1): (2.0, 1.0)}  # odds for a game that is not in the fixtures
+    assert xpts.build_xpts(boot, fixtures, odds=other_match) == xpts.build_xpts(boot, fixtures)

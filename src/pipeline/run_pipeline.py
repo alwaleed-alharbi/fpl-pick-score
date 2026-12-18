@@ -18,6 +18,7 @@ from backtest import fetch_history, save_ep_next  # noqa: E402
 from export import export_web_data  # noqa: E402
 from ingestion import fetch_fpl  # noqa: E402
 from news import collect_news  # noqa: E402
+from odds import fetch_odds  # noqa: E402
 from prices import build_prices  # noqa: E402
 from scoring import build_pick_scores  # noqa: E402
 from transform import load_duckdb  # noqa: E402
@@ -51,6 +52,11 @@ def main():
         fetch_history.main()
     except Exception as error:
         print(f"History step skipped: {error}")
+    print("   + bookmaker odds from football-data.co.uk (optional: without them xPts uses team strength)...")
+    try:
+        fetch_odds.main()
+    except Exception as error:
+        print(f"Odds step skipped: {error}")
     print("2/5 Building tables and Pick Scores...")
     build_database()
     print("3/5 Exporting website data...")

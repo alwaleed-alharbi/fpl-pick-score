@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from backtest import baselines, metrics, replay, save_ep_next  # noqa: E402
+from backtest import baselines, compare, metrics, replay, save_ep_next  # noqa: E402
 
 
 def game(rnd, points, minutes=90, fixture=None, home=True, **stats):
@@ -78,3 +78,12 @@ def test_ep_next_log_keeps_old_weeks_and_replaces_the_next_one(tmp_path):
     save_ep_next.record(bootstrap(6, "3.0"), log)
     save_ep_next.record(bootstrap(6, "4.5"), log)  # a later day before the GW6 deadline
     assert log.read_text().splitlines() == ["gw,player_id,ep_next", "5,1,2.0", "6,1,4.5"]
+
+
+def test_five_week_totals_only_count_players_in_all_five_weeks():
+    def row(pid, gw, predicted, actual):
+        return {"player_id": pid, "gw": gw, "predicted": predicted, "actual": actual, "minutes_before": 90 * gw}
+    rows = [row(1, gw, 3, 4) for gw in range(11, 16)] + [row(2, gw, 2, 1) for gw in range(11, 16)]
+    rows += [row(3, 11, 9, 0)]  # only one week: left out
+    players, rank, error = compare.five_week_totals(rows)
+    assert players == 2 and rank == 1.0 and error == 1.0  # both off by 5 points over 5 games

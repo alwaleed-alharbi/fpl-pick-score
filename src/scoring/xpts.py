@@ -18,7 +18,12 @@ This is a model, not a promise: it will be wrong sometimes, but every number is 
 
 import json
 import math
+import sys
+import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from odds import odds_to_goals  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW_DIR = ROOT / "data" / "raw"
@@ -36,6 +41,9 @@ RECENT_WEIGHT = 0.7          # how much those count against the whole season (ch
 # (DEF: clearances, blocks, interceptions, tackles; MID/FWD: the same plus recoveries)
 DC_THRESHOLD = {"DEF": 10, "MID": 12, "FWD": 12}
 DC_POINTS = 2
+# Bookmaker odds (src/odds): how much the odds count against the team-strength model for a
+# match's expected goals (chosen on GW6-10 only)
+ODDS_WEIGHT = 0.75
 
 
 def expected_floor_half(lam):
@@ -170,7 +178,7 @@ def recent_form(rows, before_round=None):
     }
 
 
-def player_xpts(p, games, teams, avg_att, avg_def, priors, recent=None):
+def player_xpts(p, games, teams, avg_att, avg_def, priors, recent=None, odds=None):
     """Return (xpts per upcoming game, clean-sheet chance per game) for one player."""
     pos = POSITIONS[p["element_type"]]
     prior = priors.get(pos, {"xg": 0.1, "xa": 0.1, "minus": -0.1, "saves": 0.0, "bonus": 0.2})
@@ -212,6 +220,12 @@ def player_xpts(p, games, teams, avg_att, avg_def, priors, recent=None):
     xps, cs_list = [], []
     for _event, opp, home in games:
         gf, ga = match_goals(p["team"], opp, home, teams, avg_att, avg_def)
+        match = (p["team"], opp) if home else (opp, p["team"])  # (home id, away id)
+        if odds and match in odds:  # the bookmakers' view of this match, mixed in
+            home_goals, away_goals = odds[match]
+            odds_for, odds_against = (home_goals, away_goals) if home else (away_goals, home_goals)
+            gf = ODDS_WEIGHT * odds_for + (1 - ODDS_WEIGHT) * gf
+            ga = ODDS_WEIGHT * odds_against + (1 - ODDS_WEIGHT) * ga
         att_mult = gf / base_attack
         cs = math.exp(-ga)
         frac = exp_min / 90
@@ -232,11 +246,12 @@ def player_xpts(p, games, teams, avg_att, avg_def, priors, recent=None):
     return xps, cs_list
 
 
-def build_xpts(bootstrap, fixtures, history=None):
+def build_xpts(bootstrap, fixtures, history=None, odds=None):
     """Return {player_id: {"xp": [...], "cs": [...]}} for every player.
 
     `history` (game-by-game rows per player, from src/backtest/fetch_history.py) adds
-    recent form; without it the model uses the whole season only.
+    recent form; without it the model uses the whole season only. `odds`
+    ({(home id, away id): (home goals, away goals)}, from src/odds) adds the bookmakers' view.
     """
     teams, avg_att, avg_def = team_strengths(bootstrap, fixtures)
     games = upcoming(fixtures)
@@ -248,7 +263,7 @@ def build_xpts(bootstrap, fixtures, history=None):
     out = {}
     for p in elements:
         recent = recent_form(history.get(str(p["id"]), [])) if history else None
-        xp, cs = player_xpts(p, games.get(p["team"], []), teams, avg_att, avg_def, priors, recent)
+        xp, cs = player_xpts(p, games.get(p["team"], []), teams, avg_att, avg_def, priors, recent, odds)
         out[p["id"]] = {"xp": xp, "cs": cs}
     return out
 
@@ -260,9 +275,20 @@ def latest_raw(prefix):
     return json.loads(files[-1].read_text(encoding="utf-8"))
 
 
+def recent_odds(bootstrap, max_age_days=7):
+    """Odds for the upcoming matches, if a fresh download exists (else None: team strength only).
+    Old files are ignored so last season's odds can never be used for this season's games."""
+    files = sorted(RAW_DIR.glob("odds_upcoming_*.json"))
+    if not files or time.time() - files[-1].stat().st_mtime > max_age_days * 86400:
+        return None
+    rows = json.loads(files[-1].read_text(encoding="utf-8"))
+    return odds_to_goals.goals_by_match(rows, bootstrap["teams"])
+
+
 def load_and_build():
     try:
         history = latest_raw("history")
     except FileNotFoundError:
         history = None  # no history downloaded yet: season numbers only
-    return build_xpts(latest_raw("bootstrap_static"), latest_raw("fixtures"), history)
+    bootstrap = latest_raw("bootstrap_static")
+    return build_xpts(bootstrap, latest_raw("fixtures"), history, recent_odds(bootstrap))

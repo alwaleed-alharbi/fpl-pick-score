@@ -35,3 +35,8 @@ def test_goals_found_from_odds_give_back_the_same_odds():
 
 def test_missing_odds_give_none():
     assert odds_to_goals.from_row({"AvgH": ""}) is None
+
+
+def test_only_premier_league_rows_are_kept():
+    text = "Div,HomeTeam\nE0,Arsenal\nE2,Barnsley\nE0,Spurs\n"
+    assert fetch_odds.league_only(text) == "Div,HomeTeam\nE0,Arsenal\nE0,Spurs\n"

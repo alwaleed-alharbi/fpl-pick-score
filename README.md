@@ -19,6 +19,7 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 |---|---|
 | `data/raw` | Raw API data, never edited (not tracked in Git) |
 | `data/processed` | DuckDB database with cleaned tables (not tracked in Git) |
+| `data/odds` | Betting odds CSV files from football-data.co.uk, kept in Git as the source of the odds |
 | `src/ingestion` | Scripts that pull data from the FPL API |
 | `src/transform` | Scripts that clean data and load SQL tables |
 | `src/scoring` | Pick Score logic |
@@ -30,6 +31,7 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 | `src/prices` | Predicts price rises and falls from transfer trends (`web/data/prices.json`) |
 | `src/scoring/xpts.py` | Expected points (xPts) model that powers the transfer planner |
 | `src/backtest` | Tests how accurate xPts is on past gameweeks, and logs FPL's own prediction daily |
+| `src/odds` | Downloads betting odds and turns them into expected goals per team |
 | `src/news` | Collects news from open sources and labels its reliability (`web/data/news.json`) |
 | `src/pipeline` | One command that runs the whole data pipeline |
 | `worker` | Cloudflare Worker for importing a Team ID when the site is online |
@@ -212,6 +214,16 @@ Each item is matched to players and teams, sorted into **Injuries**, **Press con
 **Arabic view:** the News page has an `English | العربية` switch. The Arabic view reads Arabic outlets directly (Al Jazeera, BBC Arabic and a Google News feed for the Premier League), so nothing is machine-translated. Arabic items are matched to clubs, not to individual players, because FPL has no Arabic player names. The interface phrases come from `web/i18n/news-ui.json`; the `ar` values must be written by a human translator (until then the English text shows).
 
 The label is a rule-based score (source trust, plus one if another source agrees, minus one for rumour wording). It is **not a fact check**, so treat leaks with care. Every card shows the reason for its label.
+
+## Data sources
+| Source | What we use | Where |
+|---|---|---|
+| [Official FPL API](https://fantasy.premierleague.com/) | Players, teams, fixtures, game-by-game stats (Opta data), FPL's own prediction `ep_next` | `data/raw` (downloaded daily, not tracked) |
+| [football-data.co.uk](https://www.football-data.co.uk/) | Premier League betting odds, before kickoff | `data/odds` (CSV files tracked in Git, see its README) |
+| Open news sources | Injury and team news | `web/data/news.json` |
+
+Thank you to football-data.co.uk for the free odds data. The odds are used only as information to
+predict goals; this project gives no betting advice and links to no betting sites.
 
 ## Data limits
 The official FPL API does not provide some stats we would like, such as **chances created** and **duels won**. We use stand-ins: `creativity` (FPL's own index) for chances created and `defensive_contribution` for duels won.

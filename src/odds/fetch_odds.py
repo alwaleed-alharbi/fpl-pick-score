@@ -21,6 +21,9 @@ import requests
 
 BASE_URL = "https://www.football-data.co.uk"
 RAW_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
+# A copy of the original CSV files is kept in Git, so anyone can check the source and
+# re-run the backtest exactly, even if the website changes its files later.
+SOURCE_DIR = Path(__file__).resolve().parents[2] / "data" / "odds"
 HEADERS = {"User-Agent": "fpl-pick-score/0.1"}
 LEAGUE = "E0"  # football-data's code for the Premier League
 
@@ -47,12 +50,30 @@ def season_code(today=None):
     return f"{start % 100:02d}{(start + 1) % 100:02d}"
 
 
-def download_csv(path):
-    """Download one CSV file and return its rows as a list of dicts (one per match)."""
+def download_text(path):
+    """Download one CSV file as text."""
     response = requests.get(BASE_URL + path, headers=HEADERS, timeout=30)
     response.raise_for_status()
-    text = response.content.decode("utf-8-sig")  # "-sig" drops an invisible marker at the start
+    return response.content.decode("utf-8-sig")  # "-sig" drops an invisible marker at the start
+
+
+def rows_of(text):
+    """CSV text -> a list of dicts (one per match)."""
     return list(csv.DictReader(io.StringIO(text)))
+
+
+def keep_source(name, text):
+    """Save the CSV exactly as football-data published it, in the tracked data/odds/ folder."""
+    SOURCE_DIR.mkdir(parents=True, exist_ok=True)
+    path = SOURCE_DIR / name
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def league_only(text):
+    """The upcoming-fixtures file has many leagues: keep the header and Premier League rows."""
+    lines = text.splitlines(keepends=True)
+    return lines[0] + "".join(line for line in lines[1:] if line.startswith(LEAGUE + ","))
 
 
 def save(name, rows):
@@ -64,8 +85,12 @@ def save(name, rows):
 
 
 def main():
-    season = [r for r in download_csv(f"/mmz4281/{season_code()}/{LEAGUE}.csv") if r.get("HomeTeam")]
-    upcoming = [r for r in download_csv("/fixtures.csv") if r.get("Div") == LEAGUE]
+    season_text = download_text(f"/mmz4281/{season_code()}/{LEAGUE}.csv")
+    upcoming_text = league_only(download_text("/fixtures.csv"))
+    print(f"Source copy -> {keep_source(f'premier_league_{season_code()}.csv', season_text)}")
+    print(f"Source copy -> {keep_source('upcoming_fixtures.csv', upcoming_text)}")
+    season = [r for r in rows_of(season_text) if r.get("HomeTeam")]
+    upcoming = [r for r in rows_of(upcoming_text) if r.get("Div") == LEAGUE]
     for rows in (season, upcoming):
         for r in rows:  # translate the names once, here, so the rest of the code uses FPL names
             r["HomeTeam"], r["AwayTeam"] = fpl_name(r["HomeTeam"]), fpl_name(r["AwayTeam"])

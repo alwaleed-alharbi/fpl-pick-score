@@ -730,11 +730,13 @@ function renderLeagues() {
 
 // ---------- pages ----------
 function showPage() {
-  const page = { "#/leagues": "leagues", "#/news": "news", "#/prices": "prices" }[location.hash] || "team";
+  const page = { "#/leagues": "leagues", "#/news": "news", "#/prices": "prices", "#/compare": "compare" }[location.hash] || "team";
   $("teamView").hidden = page !== "team";
   $("leaguesView").hidden = page !== "leagues";
   $("newsView").hidden = page !== "news";
   $("pricesView").hidden = page !== "prices";
+  $("compareView").hidden = page !== "compare";
+  $("navCompare").classList.toggle("active", page === "compare");
   $("navPrices").classList.toggle("active", page === "prices");
   $("navTeam").classList.toggle("active", page === "team");
   $("navLeagues").classList.toggle("active", page === "leagues");
@@ -746,6 +748,9 @@ function showPage() {
   } else if (page === "prices") {
     $("heroTitle").textContent = "Price changes";
     $("heroText").textContent = "Players who may rise or fall in price soon. These are predictions from transfer trends, not facts.";
+  } else if (page === "compare") {
+    $("heroTitle").textContent = "Compare players";
+    $("heroText").textContent = "Pick 2 or 3 players of the same position and see them side by side.";
   } else if (page === "news") {
     $("heroTitle").textContent = "News";
     $("heroText").textContent = "Press conferences, injury updates and leaks from open sources, each marked by how reliable it is.";
@@ -763,6 +768,15 @@ function showPage() {
   if (page === "leagues") renderLeagues();
   if (page === "news") renderNews();
   if (page === "prices") renderPrices();
+  if (page === "compare") renderCompare();
+}
+
+// ---------- compare page ----------
+function renderCompare() {
+  $("compareView").innerHTML = `
+    <section class="compare-card">
+      <p class="none">Choose a position, then pick 2 or 3 players to compare.</p>
+    </section>`;
 }
 
 // ---------- price changes page ----------

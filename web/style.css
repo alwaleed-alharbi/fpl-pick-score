@@ -358,6 +358,11 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 }
 
 /* ---------- Leagues ---------- */
+/* compare page */
+.compare-card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card);
+  padding: 22px 24px; box-shadow: var(--shadow-1);
+}
 .league-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
 .league-group { margin-bottom: 24px; }
 .league-group h2 { margin: 0 0 10px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }

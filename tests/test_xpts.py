@@ -13,7 +13,7 @@ def player(pid, team, pos=2, minutes=1350, starts=15, xg=0.5, xa=0.5, status="a"
         "total_points": 60, "goals_scored": 1, "assists": 1, "clean_sheets": 5, "goals_conceded": 15,
         "penalties_saved": 0, "penalties_missed": 0, "yellow_cards": 1, "red_cards": 0, "own_goals": 0,
         "chance_of_playing_next_round": chance, "status": status,
-        "expected_goals_conceded_per_90": "1.0",
+        "expected_goals_conceded_per_90": "1.0", "bonus": 5,
     }
     base.update(kw)
     return base
@@ -77,8 +77,8 @@ def test_each_upcoming_game_gets_a_value():
 
 
 # ---- recent form (issue #57) ----
-def game(rnd, minutes):
-    return {"round": rnd, "minutes": minutes}
+def game(rnd, minutes, actions=0):
+    return {"round": rnd, "minutes": minutes, "defensive_contribution": actions}
 
 
 def test_recent_form_uses_only_the_last_five_earlier_games():
@@ -101,3 +101,36 @@ def test_benched_lately_means_fewer_points():
 def test_no_history_still_works():
     boot, fixtures = world([player(1, 1)])
     assert xpts.build_xpts(boot, fixtures)[1]["xp"][0] > 0
+
+
+# ---- scoring rules (issue #59) ----
+def test_more_bonus_so_far_means_more_points():
+    out = run([player(1, 1, bonus=2), player(2, 1, bonus=12)])  # same player, different bonus
+    assert out[2]["xp"][0] > out[1]["xp"][0]
+
+
+def test_defensive_contribution_counts_only_earlier_full_games():
+    rows = [game(1, 90, 12), game(2, 90, 3), game(3, 30, 11), game(4, 90, 15)]
+    dc = xpts.defensive_summary(rows, "DEF", before_round=4)  # round 4 is ignored
+    assert dc == {"dc_points": 4, "dc_hits": 1, "dc_games": 2}  # 30-min game earns points but is not a full game
+    assert xpts.defensive_summary(rows, "GKP")["dc_points"] == 0  # keepers never get them
+
+
+def test_defender_who_often_reaches_the_threshold_scores_more():
+    boot, fixtures = world([player(1, 1), player(2, 1)])  # two identical defenders
+    busy = [game(r, 90, 14) for r in range(1, 6)]
+    quiet = [game(r, 90, 3) for r in range(1, 6)]
+    out = xpts.build_xpts(boot, fixtures, {"1": busy, "2": quiet})
+    assert out[1]["xp"][0] > out[2]["xp"][0]
+
+
+def test_saves_only_count_in_full_threes():
+    assert xpts.expected_floor(0, 3) == 0
+    # with about 3 saves a game, the average is well under 1 point (2 saves = 0 points)
+    assert 0.5 < xpts.expected_floor(3, 3) < 0.8
+    assert abs(xpts.expected_floor(1.2, 2) - xpts.expected_floor_half(1.2)) < 0.01  # same as the goals rule
+
+
+def test_minus_points_follow_fpl_rules():
+    p = player(1, 1, yellow_cards=2, red_cards=1, own_goals=1, penalties_missed=0, penalties_saved=1)
+    assert xpts.minus_points(p) == -2 - 3 - 2 + 5

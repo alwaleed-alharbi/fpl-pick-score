@@ -28,6 +28,8 @@ SHRINK = 5.0                 # strength of the pull towards the position average
 GOAL_PTS = {"GKP": 6, "DEF": 6, "MID": 5, "FWD": 4}
 CS_PTS = {"GKP": 4, "DEF": 4, "MID": 1, "FWD": 0}
 POSITIONS = {1: "GKP", 2: "DEF", 3: "MID", 4: "FWD"}
+RECENT_GAMES = 5             # "recent form" = the player's last 5 team games
+RECENT_WEIGHT = 0.7          # how much those count against the whole season (chosen on GW6-10 only)
 
 
 def expected_floor_half(lam):
@@ -117,7 +119,24 @@ def extra_points(p):
     return p["total_points"] - explained
 
 
-def player_xpts(p, games, teams, avg_att, avg_def, priors):
+def recent_form(rows, before_round=None):
+    """Playing time in the player's last few team games (only rounds before `before_round`).
+
+    A regular who was benched in his last games is a rotation risk, even if he started
+    most games before that. Returns None when there are no games yet.
+    """
+    earlier = [r for r in rows if before_round is None or r["round"] < before_round]
+    last = sorted(earlier, key=lambda r: r["round"])[-RECENT_GAMES:]
+    if not last:
+        return None
+    return {
+        "minutes": sum(r["minutes"] for r in last) / len(last),        # average minutes
+        "played": sum(r["minutes"] > 0 for r in last) / len(last),     # share of games he played
+        "sixty": sum(r["minutes"] >= 60 for r in last) / len(last),    # share with 60+ minutes
+    }
+
+
+def player_xpts(p, games, teams, avg_att, avg_def, priors, recent=None):
     """Return (xpts per upcoming game, clean-sheet chance per game) for one player."""
     pos = POSITIONS[p["element_type"]]
     prior = priors.get(pos, {"xg": 0.1, "xa": 0.1, "extra": 0.3, "saves": 0.0})
@@ -130,8 +149,15 @@ def player_xpts(p, games, teams, avg_att, avg_def, priors):
     availability = 1.0 if chance is None else chance / 100
     if p["status"] in ("u", "n"):
         availability = 0.0
-    exp_min = availability * min(90.0, start_rate * per_start + (1 - start_rate) * 15)
-    p60 = availability * start_rate * (1.0 if per_start >= 60 else 0.6)
+    exp_min = min(90.0, start_rate * per_start + (1 - start_rate) * 15)
+    p60 = start_rate * (1.0 if per_start >= 60 else 0.6)
+    p_play = 1.0 if exp_min > 0 else 0.0
+    if recent:  # blend the whole season with recent form
+        w = RECENT_WEIGHT
+        exp_min = w * recent["minutes"] + (1 - w) * exp_min
+        p60 = w * recent["sixty"] + (1 - w) * p60
+        p_play = w * recent["played"] + (1 - w) * p_play
+    exp_min, p60, p_play = availability * exp_min, availability * p60, availability * p_play
 
     xg90 = shrink(float(p["expected_goals"] or 0), mins90, prior["xg"])
     xa90 = shrink(float(p["expected_assists"] or 0), mins90, prior["xa"])
@@ -146,7 +172,7 @@ def player_xpts(p, games, teams, avg_att, avg_def, priors):
         cs = math.exp(-ga)
         frac = exp_min / 90
         points = (
-            (1 + min(1.0, exp_min / 60)) * (1 if exp_min > 0 else 0)
+            p_play + p60  # 1 point for playing, 1 more for 60+ minutes
             + xg90 * frac * att_mult * GOAL_PTS[pos]
             + xa90 * frac * att_mult * 3
             + cs * p60 * CS_PTS[pos]
@@ -159,14 +185,19 @@ def player_xpts(p, games, teams, avg_att, avg_def, priors):
     return xps, cs_list
 
 
-def build_xpts(bootstrap, fixtures):
-    """Return {player_id: {"xp": [...], "cs": [...]}} for every player."""
+def build_xpts(bootstrap, fixtures, history=None):
+    """Return {player_id: {"xp": [...], "cs": [...]}} for every player.
+
+    `history` (game-by-game rows per player, from src/backtest/fetch_history.py) adds
+    recent form; without it the model uses the whole season only.
+    """
     teams, avg_att, avg_def = team_strengths(bootstrap, fixtures)
     games = upcoming(fixtures)
     priors = position_priors(bootstrap)
     out = {}
     for p in bootstrap["elements"]:
-        xp, cs = player_xpts(p, games.get(p["team"], []), teams, avg_att, avg_def, priors)
+        recent = recent_form(history.get(str(p["id"]), [])) if history else None
+        xp, cs = player_xpts(p, games.get(p["team"], []), teams, avg_att, avg_def, priors, recent)
         out[p["id"]] = {"xp": xp, "cs": cs}
     return out
 
@@ -179,4 +210,8 @@ def latest_raw(prefix):
 
 
 def load_and_build():
-    return build_xpts(latest_raw("bootstrap_static"), latest_raw("fixtures"))
+    try:
+        history = latest_raw("history")
+    except FileNotFoundError:
+        history = None  # no history downloaded yet: season numbers only
+    return build_xpts(latest_raw("bootstrap_static"), latest_raw("fixtures"), history)

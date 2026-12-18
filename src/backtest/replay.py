@@ -86,7 +86,8 @@ def predict_gameweek(bootstrap, fixtures, history, gw):
     results = []
     for player in elements:
         team_games = games.get(player["team"], [])
-        xp, _ = xpts.player_xpts(player, team_games, teams, avg_att, avg_def, priors)
+        recent = xpts.recent_form(history.get(str(player["id"]), []), before_round=gw)  # earlier rounds only
+        xp, _ = xpts.player_xpts(player, team_games, teams, avg_att, avg_def, priors, recent)
         predicted = sum(p for p, (event, _opp, _home) in zip(xp, team_games) if event == gw)
         results.append({
             "gw": gw,

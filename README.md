@@ -12,7 +12,7 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 2. **Transform:** clean it into SQL tables (DuckDB locally, Databricks later)
 3. **Score:** calculate a Pick Score weighted differently for GKP, DEF, MID and FWD
 4. **News:** collect press conferences, injury updates and leaks from open sources and label how reliable each one is
-5. **Display:** a website with your team on a pitch, player cards, compare, transfer planner, league ranks and a News page
+5. **Display:** a website with your team on a pitch, player cards, a Compare page, transfer planner, league ranks and a News page
 
 ## Project structure
 | Folder | Purpose |
@@ -57,6 +57,7 @@ python src/transform/load_duckdb.py        # build the cleaned tables
 python src/scoring/build_pick_scores.py    # build the pick_scores table
 python src/export/export_web_data.py       # write the data file for the website
 python -m pytest -v                        # check the score rules
+node --test tests/*.test.js                # check the website rules (Compare page)
 ```
 
 Or run all four steps at once:
@@ -235,6 +236,15 @@ python src/backtest/compare.py data/processed/backtest_predictions_before.csv   
 
 To compare a change, copy `backtest_predictions.csv` to `backtest_predictions_before.csv` before you change the model, then re-run `replay.py`.
 
+## How the Compare page works
+
+Open **Compare** in the menu, choose a position (GKP, DEF, MID or FWD) and search for 2 or 3 players by name or
+team. Only players of the same position can be compared, so switching position clears the picks. The table shows
+team, price, the next 5 fixtures, xPts for the next 5 games, Pick Score, points per game, minutes and last gameweek
+points side by side. The best value in each row is **bold**: more is better, except price and fixture difficulty
+where less is better. Ties are all bold, and when everyone is equal nothing is bold. The rule lives in
+`web/compare.js` and is tested in `tests/compare.test.js` (`node --test tests/*.test.js`, no installs needed).
+
 ## How the Price Changes page works
 
 FPL's real price algorithm is secret, so this page is a **prediction**, not a fact. `src/prices/build_prices.py` reads the official FPL data (net transfers this gameweek, ownership, price) and ranks players by net transfers as a share of all managers. Strong one-sided pressure is labelled **Likely**; a weaker signal is **Unverified**. Players owned by under 0.5% of managers or unavailable are skipped. It runs in the daily refresh and can be run alone with `python src/prices/build_prices.py`.
@@ -281,3 +291,4 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ Professional redesign: app bar, type system, colour-coded Pick Score badges
 - ✅ Site online for free: GitHub Pages, with a Cloudflare Worker for Team ID import
 - ✅ Backtest: xPts measured against past gameweeks and simple baselines
+- ✅ Compare page: 2 or 3 players of the same position side by side, best value in bold

@@ -730,11 +730,13 @@ function renderLeagues() {
 
 // ---------- pages ----------
 function showPage() {
-  const page = { "#/leagues": "leagues", "#/news": "news", "#/prices": "prices" }[location.hash] || "team";
+  const page = { "#/leagues": "leagues", "#/news": "news", "#/prices": "prices", "#/compare": "compare" }[location.hash] || "team";
   $("teamView").hidden = page !== "team";
   $("leaguesView").hidden = page !== "leagues";
   $("newsView").hidden = page !== "news";
   $("pricesView").hidden = page !== "prices";
+  $("compareView").hidden = page !== "compare";
+  $("navCompare").classList.toggle("active", page === "compare");
   $("navPrices").classList.toggle("active", page === "prices");
   $("navTeam").classList.toggle("active", page === "team");
   $("navLeagues").classList.toggle("active", page === "leagues");
@@ -746,6 +748,9 @@ function showPage() {
   } else if (page === "prices") {
     $("heroTitle").textContent = "Price changes";
     $("heroText").textContent = "Players who may rise or fall in price soon. These are predictions from transfer trends, not facts.";
+  } else if (page === "compare") {
+    $("heroTitle").textContent = "Compare players";
+    $("heroText").textContent = "Pick 2 or 3 players of the same position and see them side by side.";
   } else if (page === "news") {
     $("heroTitle").textContent = "News";
     $("heroText").textContent = "Press conferences, injury updates and leaks from open sources, each marked by how reliable it is.";
@@ -763,6 +768,120 @@ function showPage() {
   if (page === "leagues") renderLeagues();
   if (page === "news") renderNews();
   if (page === "prices") renderPrices();
+  if (page === "compare") renderCompare();
+}
+
+// ---------- compare page ----------
+const COMPARE_MAX = 3;
+let comparePosition = "MID";
+let compareIds = []; // the chosen players, in the order they were picked
+
+// The page frame is drawn once; the chips and the search results are redrawn on their own,
+// so the search box keeps its text and focus while you type.
+function renderCompare() {
+  $("compareView").innerHTML = `
+    <section class="compare-card">
+      <div class="plan-window" role="group" aria-label="Position">
+        ${["GKP", "DEF", "MID", "FWD"].map((pos) => `
+          <button type="button" data-compare-pos="${pos}" class="${pos === comparePosition ? "active" : ""}"
+            aria-pressed="${pos === comparePosition}">${pos}</button>`).join("")}
+      </div>
+      <div class="compare-chips" id="compareChips"></div>
+      <label class="compare-search">
+        <span>Add a player</span>
+        <input id="compareSearch" type="search" placeholder="Search by name or team" autocomplete="off">
+      </label>
+      <div class="compare-results" id="compareResults"></div>
+    </section>
+    <section class="compare-card compare-table-card" id="compareTable" hidden></section>`;
+  renderCompareChips();
+  renderCompareResults();
+}
+
+// One row per stat. value() is the number used to find the best; text() is what is shown.
+// better: "high" = more is better, "low" = less is better, null = no best (just information).
+const COMPARE_ROWS = [
+  { label: "Team", better: null, text: (p) => escapeHtml(teamsById[p.team_id].team_name) },
+  { label: "Price", better: "low", value: (p) => p.price, text: (p) => `£${p.price.toFixed(1)}m` },
+  { label: "Next 5 games", better: "low", value: (p) => avgDifficulty(p, 5),
+    text: (p) => `<div class="fixtures">${fixtureChips(teamsById[p.team_id])}</div>` },
+  { label: "xPts (next 5)", better: "high", value: (p) => xpts(p, 5), text: (p) => xpts(p, 5).toFixed(1) },
+  { label: "Pick Score", better: "high", value: (p) => p.pick_score, text: (p) => scoreText(p) },
+  { label: "Points per game", better: "high", value: (p) => Number(p.points_per_game || 0), text: (p) => ppgText(p) },
+  { label: "Minutes", better: "high", value: (p) => p.minutes, text: (p) => p.minutes.toLocaleString() },
+  { label: "Last gameweek points", better: "high", value: (p) => p.last_gw_points ?? 0, text: (p) => p.last_gw_points ?? 0 },
+];
+
+function renderCompareTable() {
+  const box = $("compareTable");
+  const chosen = compareIds.map((id) => playersById[id]).filter(Boolean);
+  box.hidden = chosen.length < 2;
+  if (box.hidden) return;
+  const rows = COMPARE_ROWS.map((row) => {
+    const best = row.better ? bestIndexes(chosen.map(row.value), row.better) : [];
+    const cells = chosen.map((p, i) =>
+      `<td class="${best.includes(i) ? "best" : ""}">${row.text(p)}</td>`).join("");
+    return `<tr><th scope="row">${row.label}</th>${cells}</tr>`;
+  }).join("");
+  box.innerHTML = `
+    <div class="compare-scroll">
+      <table class="compare-table">
+        <thead><tr><td></td>${chosen.map((p) => `
+          <th scope="col">
+            <img src="${photoUrl(p.player_code)}" alt="" onerror="this.style.visibility='hidden'">
+            <span>${escapeHtml(p.name)}</span>
+          </th>`).join("")}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+    <p class="plan-note">Bold = best of these players. For price and fixtures, lower is better.</p>`;
+}
+
+function renderCompareChips() {
+  const chosen = compareIds.map((id) => playersById[id]).filter(Boolean);
+  const hint = chosen.length < 2
+    ? `<span class="compare-hint">Pick ${2 - chosen.length} more to compare (up to ${COMPARE_MAX}).</span>`
+    : "";
+  $("compareChips").innerHTML = chosen.map((p) => {
+    const team = teamsById[p.team_id];
+    return `
+      <span class="compare-chip">
+        <img src="${shirtUrl(team.team_code)}" alt="">
+        <strong>${escapeHtml(p.name)}</strong><span>${team.team_short} · £${p.price.toFixed(1)}m</span>
+        <button type="button" data-compare-remove="${p.player_id}" aria-label="Remove ${escapeHtml(p.name)}">×</button>
+      </span>`;
+  }).join("") + hint;
+  renderCompareTable();
+}
+
+function renderCompareResults() {
+  const box = $("compareResults");
+  if (compareIds.length >= COMPARE_MAX) {
+    box.innerHTML = `<div class="none">You picked ${COMPARE_MAX} players. Remove one to add another.</div>`;
+    return;
+  }
+  const query = $("compareSearch").value.trim().toLowerCase();
+  const matches = data.players
+    .filter((p) => p.position === comparePosition && !compareIds.includes(p.player_id))
+    .filter((p) => {
+      const team = teamsById[p.team_id];
+      return !query || p.name.toLowerCase().includes(query) ||
+        team.team_name.toLowerCase().includes(query) || team.team_short.toLowerCase().includes(query);
+    })
+    .slice(0, 8); // players.json is already sorted best Pick Score first
+  box.innerHTML = matches.length
+    ? matches.map((p) => {
+        const team = teamsById[p.team_id];
+        return `
+        <button type="button" class="player-row" data-compare-add="${p.player_id}"
+          aria-label="Add ${escapeHtml(p.name)}, ${escapeHtml(team.team_name)}, £${p.price.toFixed(1)}m">
+          <img src="${shirtUrl(team.team_code)}" alt="">
+          <span class="who"><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(team.team_name)}</span></span>
+          <span class="price">£${p.price.toFixed(1)}m</span>
+          <span class="badge ${scoreTier(p)}">${scoreText(p)}</span>
+        </button>`;
+      }).join("")
+    : `<div class="empty-list">No players found</div>`;
 }
 
 // ---------- price changes page ----------
@@ -1046,6 +1165,30 @@ function setupEvents() {
     else if (info) return openPlayerInfo(Number(info.dataset.info), null);
     else return;
     renderPrices();
+  });
+  $("compareView").addEventListener("click", (event) => {
+    const pos = event.target.closest("[data-compare-pos]");
+    const add = event.target.closest("[data-compare-add]");
+    const remove = event.target.closest("[data-compare-remove]");
+    if (pos) {
+      if (pos.dataset.comparePos === comparePosition) return;
+      comparePosition = pos.dataset.comparePos;
+      compareIds = []; // only players of the same position can be compared
+      renderCompare();
+    } else if (add && compareIds.length < COMPARE_MAX) {
+      compareIds.push(Number(add.dataset.compareAdd));
+      $("compareSearch").value = "";
+      renderCompareChips();
+      renderCompareResults();
+      $("compareSearch").focus();
+    } else if (remove) {
+      compareIds = compareIds.filter((id) => id !== Number(remove.dataset.compareRemove));
+      renderCompareChips();
+      renderCompareResults();
+    }
+  });
+  $("compareView").addEventListener("input", (event) => {
+    if (event.target.id === "compareSearch") renderCompareResults();
   });
   $("newsView").addEventListener("click", (event) => {
     const langButton = event.target.closest("[data-news-lang]");

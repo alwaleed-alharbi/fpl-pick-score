@@ -8,7 +8,9 @@ Ingredients (all from the official FPL data):
   * playing time: chance of playing, how often they start, minutes per start
   * attack: goals and assists per 90 (xG, xA), scaled by how weak the opponent defence is
   * defence: clean-sheet chance and goals-conceded penalty from team strength and the opponent
-  * extras: bonus points and defensive contributions (learned from what each player really scores)
+  * bonus: from BPS, FPL's per-game performance score, scaled by the match
+  * defensive contribution: how often he reaches 10 (DEF) or 12 (MID/FWD) defensive actions
+  * minus points: cards, own goals and missed penalties (+ saved penalties for keepers)
   * small samples are pulled towards the position average (shrinkage) so a few good games
     cannot make a nobody look like a star.
 This is a model, not a promise: it will be wrong sometimes, but every number is explainable.
@@ -39,6 +41,17 @@ DC_POINTS = 2
 def expected_floor_half(lam):
     """E[floor(G/2)] for goals conceded G ~ Poisson(lam): the 'every 2 goals = -1' rule."""
     return lam / 2 - (1 - math.exp(-2 * lam)) / 4
+
+
+def expected_floor(lam, n):
+    """E[floor(X/n)] for X ~ Poisson(lam): FPL gives 1 point per FULL n saves (n=3), so
+    4 saves = 1 point, not 1.33. Sum of the chances of reaching n, 2n, 3n, ... events."""
+    total, k = 0.0, n
+    while k < lam + 10 * math.sqrt(lam + 1) + n:
+        below = sum(math.exp(-lam) * lam ** i / math.factorial(i) for i in range(k))
+        total += 1 - below  # chance of at least k events
+        k += n
+    return total
 
 
 def shrink(total, mins90, prior, k=SHRINK):
@@ -97,13 +110,13 @@ def position_priors(bootstrap):
         if p["minutes"] < 450:
             continue
         pos = POSITIONS[p["element_type"]]
-        s = sums.setdefault(pos, {"m": 0.0, "xg": 0.0, "xa": 0.0, "extra": 0.0, "saves": 0.0,
+        s = sums.setdefault(pos, {"m": 0.0, "xg": 0.0, "xa": 0.0, "minus": 0.0, "saves": 0.0,
                                   "bonus": 0.0, "bps": 0.0, "dc_hits": 0, "dc_games": 0})
         m = p["minutes"] / 90
         s["m"] += m
         s["xg"] += float(p["expected_goals"] or 0)
         s["xa"] += float(p["expected_assists"] or 0)
-        s["extra"] += extra_points(p)
+        s["minus"] += minus_points(p)
         s["saves"] += p["saves"]
         s["bonus"] += p["bonus"]
         s["bps"] += p["bps"]
@@ -115,20 +128,11 @@ def position_priors(bootstrap):
     return priors
 
 
-def extra_points(p):
-    """Points the model does not predict on their own yet, found by subtracting everything
-    it explains (and the bonus, which now has its own prediction) from his real total."""
-    pos = POSITIONS[p["element_type"]]
-    starts = p["starts"] or 0
-    explained = (
-        2 * starts + max(p["minutes"] - 60 * starts, 0) / 90          # appearance points (approx.)
-        + p["goals_scored"] * GOAL_PTS[pos] + p["assists"] * 3
-        + p["clean_sheets"] * CS_PTS[pos]
-        - (p["goals_conceded"] / 2 if pos in ("GKP", "DEF") else 0) + 0.2 * p["minutes"] / 90 * (pos in ("GKP", "DEF"))
-        + p["saves"] / 3 + p["penalties_saved"] * 5 - p["penalties_missed"] * 2
-        - p["yellow_cards"] - 3 * p["red_cards"] - 2 * p["own_goals"]
-    )
-    return p["total_points"] - explained - p["bonus"] - p.get("dc_points", 0)
+def minus_points(p):
+    """Cards, own goals and penalties: yellow -1, red -3, own goal -2, missed penalty -2,
+    and +5 for a saved penalty (goalkeepers). Mostly small minus numbers."""
+    return (-p["yellow_cards"] - 3 * p["red_cards"] - 2 * p["own_goals"]
+            - 2 * p["penalties_missed"] + 5 * p["penalties_saved"])
 
 
 def defensive_summary(rows, position, before_round=None):
@@ -170,7 +174,7 @@ def recent_form(rows, before_round=None):
 def player_xpts(p, games, teams, avg_att, avg_def, priors, recent=None):
     """Return (xpts per upcoming game, clean-sheet chance per game) for one player."""
     pos = POSITIONS[p["element_type"]]
-    prior = priors.get(pos, {"xg": 0.1, "xa": 0.1, "extra": 0.1, "saves": 0.0, "bonus": 0.2, "bps": 15.0})
+    prior = priors.get(pos, {"xg": 0.1, "xa": 0.1, "minus": -0.1, "saves": 0.0, "bonus": 0.2, "bps": 15.0})
     mins90 = p["minutes"] / 90
     team = teams[p["team"]]
     start_rate = min((p["starts"] or 0) / team["games"], 1.0)
@@ -192,7 +196,7 @@ def player_xpts(p, games, teams, avg_att, avg_def, priors, recent=None):
 
     xg90 = shrink(float(p["expected_goals"] or 0), mins90, prior["xg"])
     xa90 = shrink(float(p["expected_assists"] or 0), mins90, prior["xa"])
-    extra90 = shrink(extra_points(p), mins90, prior["extra"])
+    minus90 = shrink(minus_points(p), mins90, prior["minus"])
     saves90 = shrink(p["saves"], mins90, prior["saves"]) if pos == "GKP" else 0.0
     # Bonus comes from BPS, FPL's per-game performance score (Opta actions). BPS is steadier
     # than bonus itself, so: his BPS compared with his position's average, times that average bonus.
@@ -203,6 +207,9 @@ def player_xpts(p, games, teams, avg_att, avg_def, priors, recent=None):
     dc_chance = 0.0
     if pos in DC_THRESHOLD and "dc_games" in p:
         dc_chance = (p["dc_hits"] + SHRINK * prior.get("dc_rate", 0)) / (p["dc_games"] + SHRINK)
+    elif pos in DC_THRESHOLD:  # no history downloaded: estimate from his season average per 90
+        rate = float(p.get("defensive_contribution_per_90") or 0)
+        dc_chance = expected_floor(rate, DC_THRESHOLD[pos]) if rate else 0.0  # ~ chance of reaching it
     base_attack = max(team["attack"], 0.1)
 
     xps, cs_list = [], []
@@ -217,8 +224,8 @@ def player_xpts(p, games, teams, avg_att, avg_def, priors, recent=None):
             + xa90 * frac * att_mult * 3
             + cs * p60 * CS_PTS[pos]
             + (-expected_floor_half(ga) * p60 if pos in ("GKP", "DEF") else 0)
-            + (saves90 * frac * (ga / max(team["defence"], 0.1)) / 3 if pos == "GKP" else 0)
-            + extra90 * frac
+            + (expected_floor(saves90 * frac * (ga / max(team["defence"], 0.1)), 3) if pos == "GKP" else 0)
+            + minus90 * frac
             # more bonus in games where he is likely to score (attackers) or keep a clean sheet (defence)
             + bonus90 * frac * (cs / league_cs if pos in ("GKP", "DEF") else att_mult)
             + DC_POINTS * dc_chance * p60

@@ -122,3 +122,15 @@ def test_defender_who_often_reaches_the_threshold_scores_more():
     quiet = [game(r, 90, 3) for r in range(1, 6)]
     out = xpts.build_xpts(boot, fixtures, {"1": busy, "2": quiet})
     assert out[1]["xp"][0] > out[2]["xp"][0]
+
+
+def test_saves_only_count_in_full_threes():
+    assert xpts.expected_floor(0, 3) == 0
+    # with about 3 saves a game, the average is well under 1 point (2 saves = 0 points)
+    assert 0.5 < xpts.expected_floor(3, 3) < 0.8
+    assert abs(xpts.expected_floor(1.2, 2) - xpts.expected_floor_half(1.2)) < 0.01  # same as the goals rule
+
+
+def test_minus_points_follow_fpl_rules():
+    p = player(1, 1, yellow_cards=2, red_cards=1, own_goals=1, penalties_missed=0, penalties_saved=1)
+    assert xpts.minus_points(p) == -2 - 3 - 2 + 5

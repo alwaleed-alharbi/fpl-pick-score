@@ -772,11 +772,75 @@ function showPage() {
 }
 
 // ---------- compare page ----------
+const COMPARE_MAX = 3;
+let comparePosition = "MID";
+let compareIds = []; // the chosen players, in the order they were picked
+
+// The page frame is drawn once; the chips and the search results are redrawn on their own,
+// so the search box keeps its text and focus while you type.
 function renderCompare() {
   $("compareView").innerHTML = `
     <section class="compare-card">
-      <p class="none">Choose a position, then pick 2 or 3 players to compare.</p>
+      <div class="plan-window" role="group" aria-label="Position">
+        ${["GKP", "DEF", "MID", "FWD"].map((pos) => `
+          <button type="button" data-compare-pos="${pos}" class="${pos === comparePosition ? "active" : ""}"
+            aria-pressed="${pos === comparePosition}">${pos}</button>`).join("")}
+      </div>
+      <div class="compare-chips" id="compareChips"></div>
+      <label class="compare-search">
+        <span>Add a player</span>
+        <input id="compareSearch" type="search" placeholder="Search by name or team" autocomplete="off">
+      </label>
+      <div class="compare-results" id="compareResults"></div>
     </section>`;
+  renderCompareChips();
+  renderCompareResults();
+}
+
+function renderCompareChips() {
+  const chosen = compareIds.map((id) => playersById[id]).filter(Boolean);
+  const hint = chosen.length < 2
+    ? `<span class="compare-hint">Pick ${2 - chosen.length} more to compare (up to ${COMPARE_MAX}).</span>`
+    : "";
+  $("compareChips").innerHTML = chosen.map((p) => {
+    const team = teamsById[p.team_id];
+    return `
+      <span class="compare-chip">
+        <img src="${shirtUrl(team.team_code)}" alt="">
+        <strong>${escapeHtml(p.name)}</strong><span>${team.team_short} · £${p.price.toFixed(1)}m</span>
+        <button type="button" data-compare-remove="${p.player_id}" aria-label="Remove ${escapeHtml(p.name)}">×</button>
+      </span>`;
+  }).join("") + hint;
+}
+
+function renderCompareResults() {
+  const box = $("compareResults");
+  if (compareIds.length >= COMPARE_MAX) {
+    box.innerHTML = `<div class="none">You picked ${COMPARE_MAX} players. Remove one to add another.</div>`;
+    return;
+  }
+  const query = $("compareSearch").value.trim().toLowerCase();
+  const matches = data.players
+    .filter((p) => p.position === comparePosition && !compareIds.includes(p.player_id))
+    .filter((p) => {
+      const team = teamsById[p.team_id];
+      return !query || p.name.toLowerCase().includes(query) ||
+        team.team_name.toLowerCase().includes(query) || team.team_short.toLowerCase().includes(query);
+    })
+    .slice(0, 8); // players.json is already sorted best Pick Score first
+  box.innerHTML = matches.length
+    ? matches.map((p) => {
+        const team = teamsById[p.team_id];
+        return `
+        <button type="button" class="player-row" data-compare-add="${p.player_id}"
+          aria-label="Add ${escapeHtml(p.name)}, ${escapeHtml(team.team_name)}, £${p.price.toFixed(1)}m">
+          <img src="${shirtUrl(team.team_code)}" alt="">
+          <span class="who"><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(team.team_name)}</span></span>
+          <span class="price">£${p.price.toFixed(1)}m</span>
+          <span class="badge ${scoreTier(p)}">${scoreText(p)}</span>
+        </button>`;
+      }).join("")
+    : `<div class="empty-list">No players found</div>`;
 }
 
 // ---------- price changes page ----------
@@ -1060,6 +1124,30 @@ function setupEvents() {
     else if (info) return openPlayerInfo(Number(info.dataset.info), null);
     else return;
     renderPrices();
+  });
+  $("compareView").addEventListener("click", (event) => {
+    const pos = event.target.closest("[data-compare-pos]");
+    const add = event.target.closest("[data-compare-add]");
+    const remove = event.target.closest("[data-compare-remove]");
+    if (pos) {
+      if (pos.dataset.comparePos === comparePosition) return;
+      comparePosition = pos.dataset.comparePos;
+      compareIds = []; // only players of the same position can be compared
+      renderCompare();
+    } else if (add && compareIds.length < COMPARE_MAX) {
+      compareIds.push(Number(add.dataset.compareAdd));
+      $("compareSearch").value = "";
+      renderCompareChips();
+      renderCompareResults();
+      $("compareSearch").focus();
+    } else if (remove) {
+      compareIds = compareIds.filter((id) => id !== Number(remove.dataset.compareRemove));
+      renderCompareChips();
+      renderCompareResults();
+    }
+  });
+  $("compareView").addEventListener("input", (event) => {
+    if (event.target.id === "compareSearch") renderCompareResults();
   });
   $("newsView").addEventListener("click", (event) => {
     const langButton = event.target.closest("[data-news-lang]");

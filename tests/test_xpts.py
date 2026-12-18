@@ -13,7 +13,7 @@ def player(pid, team, pos=2, minutes=1350, starts=15, xg=0.5, xa=0.5, status="a"
         "total_points": 60, "goals_scored": 1, "assists": 1, "clean_sheets": 5, "goals_conceded": 15,
         "penalties_saved": 0, "penalties_missed": 0, "yellow_cards": 1, "red_cards": 0, "own_goals": 0,
         "chance_of_playing_next_round": chance, "status": status,
-        "expected_goals_conceded_per_90": "1.0", "bonus": 5, "bps": 250,
+        "expected_goals_conceded_per_90": "1.0", "bonus": 5,
     }
     base.update(kw)
     return base
@@ -104,8 +104,8 @@ def test_no_history_still_works():
 
 
 # ---- scoring rules (issue #59) ----
-def test_higher_bps_means_more_bonus():
-    out = run([player(1, 1, bps=150), player(2, 1, bps=450)])  # same player, different BPS
+def test_more_bonus_so_far_means_more_points():
+    out = run([player(1, 1, bonus=2), player(2, 1, bonus=12)])  # same player, different bonus
     assert out[2]["xp"][0] > out[1]["xp"][0]
 
 

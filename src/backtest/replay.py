@@ -30,7 +30,7 @@ SUMMED_STATS = [
     "minutes", "starts", "total_points", "goals_scored", "assists", "clean_sheets",
     "goals_conceded", "saves", "penalties_saved", "penalties_missed", "yellow_cards",
     "red_cards", "own_goals", "expected_goals", "expected_assists", "expected_goals_conceded",
-    "bonus", "bps",
+    "bonus",
 ]
 
 

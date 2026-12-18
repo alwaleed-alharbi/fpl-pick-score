@@ -128,12 +128,12 @@ Results for regular players (60+ minutes per gameweek before the gameweek), 1,61
 
 | Method | Average error (points) | Bias | Rank correlation | Top-10 picks in real top 10 |
 |---|---|---|---|---|
-| **xPts** | **2.51** | +0.19 | **0.21** | **16%** |
+| **xPts** | **2.53** | +0.26 | **0.22** | **13%** |
 | Points per game | 2.69 | +0.54 | 0.15 | 10% |
 | Form | 2.65 | +0.31 | 0.18 | 11% |
 
 What it means:
-- xPts has the smallest error and finds more of the real top scorers than the simple rules. By position it has the smallest error everywhere.
+- xPts has the smallest error and the best ranking of the three methods, and finds more of the real top scorers. By position it has the smallest error everywhere.
 - Ranking one single gameweek is hard for every method (correlation about 0.2): one goal changes everything, so xPts is most useful over several games.
 - Past injury news is not available, so the backtest model did not know who was injured. The real app does.
 
@@ -154,6 +154,30 @@ Before and after recent form, on the test weeks GW11-15 (regular players):
 | **After** | **2.50** | **+0.17** | **0.18** | 14% |
 
 Midfielders improved the most (bias +0.38 to +0.16, rank correlation 0.07 to 0.18). Not everything improved: the top-10 hit rate stayed the same, goalkeepers did not change (they almost always play), and the simple form rule still ranks slightly better on these 5 weeks (0.21). The model stays a little optimistic, mostly because the backtest has no injury news.
+
+### Every scoring rule on its own (issue #59)
+
+Rebuilding every player's score in every game from the per-game stats matches FPL's totals exactly (4,626 player-games), so each rule can be predicted on its own. Before, bonus, defensive contribution and cards were mixed into one "extra" number. Now xPts has a separate part for each:
+
+| Part | How it is predicted | Verdict on the test weeks GW11-15 |
+|---|---|---|
+| Bonus from BPS, scaled by the match | His BPS against his position's average | **Dropped**: better on GW6-10, slightly worse on GW11-15. Bonus now uses his own bonus rate |
+| Defensive contribution (10 actions DEF, 12 MID/FWD = 2 pts) | His hit rate in 60-minute games, pulled to his position's rate | **Kept**: same accuracy, but explainable |
+| Minus points (cards, own goals, missed penalties) and exact saves (1 point per full 3) | His own rates, and Poisson maths for the saves | **Kept**: fixes the goalkeepers and improves the ranking |
+
+Old model (#57) against the new one, on the test weeks GW11-15 (regular players):
+
+| | Average error | Bias | Rank correlation | Top-10 hit rate | Goalkeeper bias |
+|---|---|---|---|---|---|
+| Before (#57) | 2.50 | +0.17 | 0.18 | 14% | -0.41 |
+| **After (#59)** | 2.52 | +0.23 | **0.20** | 12% | **-0.10** |
+
+What it means:
+- **Goalkeepers are fixed.** The old model gave 1.33 points for 4 saves instead of 1, and a rough formula then took too much away. The top-3 goalkeeper hit rate went from 20% to 33%.
+- **The ranking is better** (0.18 to 0.20), and the top picks by position improved for goalkeepers, defenders and midfielders.
+- **The error and bias are slightly worse.** The old "extra" number was negative for every position: a hidden blanket correction that pulled every prediction down. Removing it shows the model's real optimism, which comes from regulars who suddenly miss a game (the backtest has no injury news). A blanket correction like that was already tested and rejected in #57, because it made the picks worse.
+- The overall top-10 hit rate fell from 14% to 12%: that is one player out of 50 picks, within the noise.
+- Separating a number into parts does not make a model more accurate by itself: it needs new information. Here the gain came from fixing the rules, not from the split.
 
 FPL does not keep its own past predictions (`ep_next`), so the daily refresh now saves them to `data/ep_next_log.csv`, to compare with xPts in future weeks.
 

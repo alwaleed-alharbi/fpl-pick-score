@@ -70,3 +70,19 @@ def from_row(row):
     except (KeyError, ValueError):
         return None
     return expected_goals(*odds)
+
+
+def goals_by_match(rows, fpl_teams):
+    """{(home team id, away team id): (home goals, away goals)} for every match with odds.
+
+    In one Premier League season each team hosts each other team once, so the pair of
+    FPL team ids is enough to find a match. Names were translated to FPL names on download.
+    """
+    team_id = {t["name"]: t["id"] for t in fpl_teams}
+    out = {}
+    for row in rows:
+        goals = from_row(row)
+        home, away = team_id.get(row.get("HomeTeam")), team_id.get(row.get("AwayTeam"))
+        if goals and home and away:
+            out[(home, away)] = goals
+    return out

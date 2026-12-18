@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backtest import baselines  # noqa: E402
+from odds import odds_to_goals  # noqa: E402
 from scoring import xpts  # noqa: E402  (the same model the website uses)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,7 +58,17 @@ def player_before(element, rows, gw):
     }
 
 
-def predict_gameweek(bootstrap, fixtures, history, gw):
+def gameweek_odds(odds_rows, bootstrap, fixtures, gw):
+    """Odds goals for the matches of this gameweek only. These are the average odds that
+    football-data collected BEFORE kickoff (not the closing odds, not the result)."""
+    if not odds_rows:
+        return None
+    this_gw = {(f["team_h"], f["team_a"]) for f in fixtures if f["event"] == gw}
+    goals = odds_to_goals.goals_by_match(odds_rows, bootstrap["teams"])
+    return {match: g for match, g in goals.items() if match in this_gw}
+
+
+def predict_gameweek(bootstrap, fixtures, history, gw, odds_rows=None):
     """Predict every player who was at a club in `gw`, and pair it with what really happened."""
     fixtures_by_id = {f["id"]: f for f in fixtures}
     # Games before the GW count as played; the GW itself and later are still to come.
@@ -84,12 +95,13 @@ def predict_gameweek(bootstrap, fixtures, history, gw):
     teams, avg_att, avg_def = xpts.team_strengths(snapshot, fixtures_then)
     games = xpts.upcoming(fixtures_then)
     priors = xpts.position_priors(snapshot)
+    odds = gameweek_odds(odds_rows, bootstrap, fixtures, gw)
 
     results = []
     for player in elements:
         team_games = games.get(player["team"], [])
         recent = xpts.recent_form(history.get(str(player["id"]), []), before_round=gw)  # earlier rounds only
-        xp, _ = xpts.player_xpts(player, team_games, teams, avg_att, avg_def, priors, recent)
+        xp, _ = xpts.player_xpts(player, team_games, teams, avg_att, avg_def, priors, recent, odds)
         predicted = sum(p for p, (event, _opp, _home) in zip(xp, team_games) if event == gw)
         results.append({
             "gw": gw,
@@ -110,11 +122,16 @@ def main():
     bootstrap = xpts.latest_raw("bootstrap_static")
     fixtures = xpts.latest_raw("fixtures")
     history = xpts.latest_raw("history")
+    try:
+        odds_rows = xpts.latest_raw("odds_season")  # from src/odds/fetch_odds.py
+    except FileNotFoundError:
+        odds_rows = None
+        print("No odds downloaded: the backtest uses team strength only")
     last_gw = max(f["event"] for f in fixtures if f["finished"])
 
     rows = []
     for gw in range(FIRST_GW, last_gw + 1):
-        results = predict_gameweek(bootstrap, fixtures, history, gw)
+        results = predict_gameweek(bootstrap, fixtures, history, gw, odds_rows)
         rows.extend(results)
         print(f"GW{gw}: {len(results)} players predicted")
 

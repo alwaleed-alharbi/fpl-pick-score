@@ -792,9 +792,49 @@ function renderCompare() {
         <input id="compareSearch" type="search" placeholder="Search by name or team" autocomplete="off">
       </label>
       <div class="compare-results" id="compareResults"></div>
-    </section>`;
+    </section>
+    <section class="compare-card compare-table-card" id="compareTable" hidden></section>`;
   renderCompareChips();
   renderCompareResults();
+}
+
+// One row per stat. value() is the number used to find the best; text() is what is shown.
+// better: "high" = more is better, "low" = less is better, null = no best (just information).
+const COMPARE_ROWS = [
+  { label: "Team", better: null, text: (p) => escapeHtml(teamsById[p.team_id].team_name) },
+  { label: "Price", better: "low", value: (p) => p.price, text: (p) => `£${p.price.toFixed(1)}m` },
+  { label: "Next 5 games", better: "low", value: (p) => avgDifficulty(p, 5),
+    text: (p) => `<div class="fixtures">${fixtureChips(teamsById[p.team_id])}</div>` },
+  { label: "xPts (next 5)", better: "high", value: (p) => xpts(p, 5), text: (p) => xpts(p, 5).toFixed(1) },
+  { label: "Pick Score", better: "high", value: (p) => p.pick_score, text: (p) => scoreText(p) },
+  { label: "Points per game", better: "high", value: (p) => Number(p.points_per_game || 0), text: (p) => ppgText(p) },
+  { label: "Minutes", better: "high", value: (p) => p.minutes, text: (p) => p.minutes.toLocaleString() },
+  { label: "Last gameweek points", better: "high", value: (p) => p.last_gw_points ?? 0, text: (p) => p.last_gw_points ?? 0 },
+];
+
+function renderCompareTable() {
+  const box = $("compareTable");
+  const chosen = compareIds.map((id) => playersById[id]).filter(Boolean);
+  box.hidden = chosen.length < 2;
+  if (box.hidden) return;
+  const rows = COMPARE_ROWS.map((row) => {
+    const best = row.better ? bestIndexes(chosen.map(row.value), row.better) : [];
+    const cells = chosen.map((p, i) =>
+      `<td class="${best.includes(i) ? "best" : ""}">${row.text(p)}</td>`).join("");
+    return `<tr><th scope="row">${row.label}</th>${cells}</tr>`;
+  }).join("");
+  box.innerHTML = `
+    <div class="compare-scroll">
+      <table class="compare-table">
+        <thead><tr><td></td>${chosen.map((p) => `
+          <th scope="col">
+            <img src="${photoUrl(p.player_code)}" alt="" onerror="this.style.visibility='hidden'">
+            <span>${escapeHtml(p.name)}</span>
+          </th>`).join("")}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+    <p class="plan-note">Bold = best of these players. For price and fixtures, lower is better.</p>`;
 }
 
 function renderCompareChips() {
@@ -811,6 +851,7 @@ function renderCompareChips() {
         <button type="button" data-compare-remove="${p.player_id}" aria-label="Remove ${escapeHtml(p.name)}">×</button>
       </span>`;
   }).join("") + hint;
+  renderCompareTable();
 }
 
 function renderCompareResults() {

@@ -383,6 +383,38 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 }
 .compare-results { display: flex; flex-direction: column; gap: 4px; max-width: 560px; }
 .compare-table-card { margin-top: 16px; }
+/* radar ("diamond") chart, issue #63 */
+.compare-radar-card { margin-top: 16px; }
+.compare-radar-card h2 { margin: 0 0 4px; font-family: var(--font-display); font-size: 1.5rem; font-weight: 800; text-transform: uppercase; color: var(--brand); }
+.radar-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px 24px; align-items: center; }
+.radar-numbers { grid-column: 1 / -1; }
+.radar-svg { width: 100%; height: auto; display: block; }
+.radar-ring { fill: none; stroke: var(--line); stroke-width: 1; }
+.radar-label { font-size: 21px; font-weight: 700; fill: var(--ink, #0e1b15); }
+.radar-scale { font-size: 14px; fill: var(--muted); }
+.radar-hint { margin: 0 0 8px; font-size: 0.85rem; font-weight: 700; color: var(--muted); }
+.radar-legend { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.radar-player {
+  display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 14px; width: 100%;
+  border: 2px solid var(--layer); border-radius: 12px; background: #fff; font: inherit; color: inherit;
+  text-align: left; cursor: pointer;
+}
+.radar-player.off { border-color: var(--line); background: var(--bg, #f4f6f4); }
+.radar-player.off .radar-swatch { opacity: 0.3; }
+.radar-player .who { flex: 1; }
+.radar-player .who strong { display: block; }
+.radar-player .who span, .radar-player .state { font-size: 0.8rem; color: var(--muted); }
+.radar-player .state { font-weight: 700; }
+.radar-swatch { width: 36px; height: 12px; flex: none; }
+.radar-table th span { font-weight: 400; font-size: 0.78rem; }
+.radar-table thead th { min-width: 0; overflow-wrap: anywhere; }
+.radar-table th, .radar-table td { padding: 7px 6px; }
+.radar-table tbody th { white-space: normal; }
+.radar-table tbody th span { display: block; }
+@media (max-width: 900px) {
+  .radar-layout { grid-template-columns: 1fr; }
+  .radar-svg { max-width: 560px; margin: 0 auto; }
+}
 .compare-scroll { overflow-x: auto; }
 .compare-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .compare-table th, .compare-table td { padding: 10px 12px; text-align: left; border-top: 1px solid var(--line); vertical-align: middle; }

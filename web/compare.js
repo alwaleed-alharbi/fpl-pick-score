@@ -12,4 +12,20 @@ function bestIndexes(values, better) {
   return values.map((v, i) => (v === best ? i : -1)).filter((i) => i >= 0);
 }
 
-if (typeof module !== "undefined") module.exports = { bestIndexes };
+// Where a radar corner value goes on the chart. Corner i of n starts at the top (12 o'clock)
+// and goes clockwise; score 0 is the centre, 100 is the outer ring (radius r).
+function radarPoint(i, n, score, cx, cy, r) {
+  const angle = (-90 + (i * 360) / n) * (Math.PI / 180);
+  const length = (r * Math.max(0, Math.min(100, score))) / 100;
+  return [
+    Math.round((cx + length * Math.cos(angle)) * 10) / 10,
+    Math.round((cy + length * Math.sin(angle)) * 10) / 10,
+  ];
+}
+
+// The "x,y x,y ..." text an SVG <polygon> needs for a list of 0-100 scores.
+function radarPolygon(scores, cx, cy, r) {
+  return scores.map((s, i) => radarPoint(i, scores.length, s, cx, cy, r).join(",")).join(" ");
+}
+
+if (typeof module !== "undefined") module.exports = { bestIndexes, radarPoint, radarPolygon };

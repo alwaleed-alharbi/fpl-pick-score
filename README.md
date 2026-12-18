@@ -29,6 +29,7 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 | `src/server` | Small local server for the website and the FPL team import (`--lan` opens it on your phone over Wi-Fi) |
 | `src/prices` | Predicts price rises and falls from transfer trends (`web/data/prices.json`) |
 | `src/scoring/xpts.py` | Expected points (xPts) model that powers the transfer planner |
+| `src/backtest` | Tests how accurate xPts is on past gameweeks, and logs FPL's own prediction daily |
 | `src/news` | Collects news from open sources and labels its reliability (`web/data/news.json`) |
 | `src/pipeline` | One command that runs the whole data pipeline |
 | `worker` | Cloudflare Worker for importing a Team ID when the site is online |
@@ -115,7 +116,38 @@ Pick Score tells you how good a player is compared with others in his position, 
 - **Extras:** bonus and defensive-contribution points, learned from what each player really scores.
 - **Small samples:** players with few minutes are pulled towards the position average, so a lucky few games cannot make someone look like a star. Players with under 270 minutes are not suggested.
 
-Swaps are ranked by total xPts over the next 1, 3 or 5 games, with a short reason for each. Price and past points are not counted. It is a model, so it can be wrong. Backtesting against past gameweeks (and comparing with FPL's own `ep_next`) is the next step.
+Swaps are ranked by total xPts over the next 1, 3 or 5 games, with a short reason for each. Price and past points are not counted. It is a model, so it can be wrong, so we measure how wrong (below).
+
+## Model accuracy (backtest)
+
+To check xPts honestly, we replayed GW6 to GW15. For each gameweek the model was rebuilt using **only the games before it** (no data leakage, checked by tests), then its prediction was compared with the points each player really scored. It was compared with two simple rules: **points per game** so far and **form** (average of the last 4 gameweeks).
+
+![Average error by position](docs/backtest_accuracy.svg)
+
+Results for regular players (60+ minutes per gameweek before the gameweek), 1,617 predictions:
+
+| Method | Average error (points) | Bias | Rank correlation | Top-10 picks in real top 10 |
+|---|---|---|---|---|
+| **xPts** | **2.57** | +0.34 | 0.16 | **15%** |
+| Points per game | 2.69 | +0.54 | 0.15 | 10% |
+| Form | 2.65 | +0.31 | 0.18 | 11% |
+
+What it means:
+- xPts has the smallest error and finds more of the real top scorers than the simple rules. By position it has the smallest error for goalkeepers, defenders and midfielders; for forwards all three methods are about equal.
+- It is too optimistic, by about 0.3 points a player: most for midfielders (+0.52) and defenders (+0.40). Goalkeepers are underrated (−0.41). This is the next thing to improve.
+- Ranking one single gameweek is hard for every method (correlation about 0.16): one goal changes everything, so xPts is most useful over several games.
+- Past injury news is not available, so the backtest model did not know who was injured. The real app does.
+
+FPL does not keep its own past predictions (`ep_next`), so the daily refresh now saves them to `data/ep_next_log.csv`, to compare with xPts in future weeks.
+
+To run it yourself (the download takes a few minutes):
+
+```bash
+python src/backtest/fetch_history.py   # game-by-game history from the FPL API
+python src/backtest/replay.py          # predictions for past gameweeks
+python src/backtest/metrics.py         # the accuracy table
+python src/backtest/chart.py           # the chart above
+```
 
 ## How the Price Changes page works
 
@@ -152,3 +184,4 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ News page: press conferences, injuries and leaks from open sources, each marked Confirmed, Likely or Unverified (rule-based, not a fact check)
 - ✅ Professional redesign: app bar, type system, colour-coded Pick Score badges
 - ✅ Site online for free: GitHub Pages, with a Cloudflare Worker for Team ID import
+- ✅ Backtest: xPts measured against past gameweeks and simple baselines

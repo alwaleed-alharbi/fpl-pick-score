@@ -5,6 +5,7 @@ web/data/players.json. If any step fails the script stops with an error, so a
 broken download never overwrites the website data with old information.
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -13,6 +14,7 @@ import duckdb
 # Make "import ingestion" etc. work when this file is run directly
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from backtest import save_ep_next  # noqa: E402
 from export import export_web_data  # noqa: E402
 from ingestion import fetch_fpl  # noqa: E402
 from news import collect_news  # noqa: E402
@@ -58,6 +60,13 @@ def main():
         build_prices.main()
     except Exception as error:
         print(f"Prices step skipped: {error}")
+    print("Extra: saving FPL's ep_next for the backtest (optional)...")
+    try:
+        bootstrap = json.loads(Path(load_duckdb.latest_file("bootstrap_static")).read_text(encoding="utf-8"))
+        gw = save_ep_next.record(bootstrap)
+        print(f"ep_next saved for GW{gw}")
+    except Exception as error:
+        print(f"ep_next step skipped: {error}")
     print("Pipeline finished.")
 
 

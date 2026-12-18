@@ -128,15 +128,25 @@ To check xPts honestly, we replayed GW6 to GW15. For each gameweek the model was
 
 Results for regular players (60+ minutes per gameweek before the gameweek), 1,617 predictions:
 
-| Method | Average error (points) | Bias | Rank correlation | Top-10 picks in real top 10 |
+| Method | Rank correlation | Top-10 picks in real top 10 | Average error (points) | Bias |
 |---|---|---|---|---|
-| **xPts** | **2.53** | +0.26 | **0.22** | **13%** |
-| Points per game | 2.69 | +0.54 | 0.15 | 10% |
-| Form | 2.65 | +0.31 | 0.18 | 11% |
+| **xPts** | **0.23** | **15%** | **2.52** | +0.25 |
+| Points per game | 0.15 | 10% | 2.69 | +0.54 |
+| Form | 0.18 | 11% | 2.65 | +0.31 |
+| Everyone gets 2 points | 0 (cannot rank) | – | 2.26 | –1.25 |
+
+**Read the ranking first.** The app uses xPts to put the best players on top, so the rank correlation
+(does the order match the real order?) matters most. The average error is misleading here: most weeks a
+regular scores 1 or 2 points and sometimes 10+, so "everyone gets 2" has the smallest error while being
+useless (it cannot tell a star from a bench player). Bias says whether predictions are too high on average.
+
+Over **5 gameweeks** (how the transfer planner is used), xPts is much more reliable: on GW11-15, for the
+141 players who were regulars all 5 weeks, the rank correlation is **0.44** (0.21 for one gameweek) and the
+error is **1.18 points per game** (2.51 for one gameweek). Luck evens out over several games.
 
 What it means:
-- xPts has the smallest error and the best ranking of the three methods, and finds more of the real top scorers. By position it has the smallest error everywhere.
-- Ranking one single gameweek is hard for every method (correlation about 0.2): one goal changes everything, so xPts is most useful over several games.
+- xPts ranks players better than the simple rules and finds more of the real top scorers. By position it has the smallest error everywhere.
+- One single gameweek is hard for every method: one goal changes everything. Use xPts most for plans over several games.
 - Past injury news is not available, so the backtest model did not know who was injured. The real app does.
 
 ### Improving the model (issue #57)
@@ -181,6 +191,34 @@ What it means:
 - The overall top-10 hit rate fell from 14% to 12%: that is one player out of 50 picks, within the noise.
 - Separating a number into parts does not make a model more accurate by itself: it needs new information. Here the gain came from fixing the rules, not from the split.
 
+### Bookmaker odds (issue #61)
+
+Bookmaker odds are the most accurate public prediction of a match. From the free odds of
+[football-data.co.uk](https://www.football-data.co.uk/) (see `data/odds`), xPts now works out the goals each
+team is expected to score in a match:
+
+1. **Remove the margin**: home, draw and away odds add up to about 105% chance, not 100%. The extra is the
+   bookmaker's profit, so each chance is divided by the total.
+2. **Find the goals**: the over/under 2.5 goals odds give the total goals, the home/away odds split it
+   between the teams (Poisson maths, `src/odds/odds_to_goals.py`). Example: Brentford v Newcastle,
+   odds 1.95 / 3.76 / 3.56 and 1.58 for over 2.5, gives 1.79 - 1.28 goals.
+3. **Mix them in**: a match's expected goals are 75% odds and 25% the team-strength model (75% was chosen on
+   GW6-10 only). They feed clean sheets, goals conceded and attacking points. A match without odds uses the
+   team-strength model as before.
+
+The backtest only uses the odds collected **before kickoff** for each gameweek's own matches (not closing
+odds, not results). Result on the test weeks GW11-15 (regular players):
+
+| | Rank correlation | Top-10 hit rate | Average error | Bias | 5-gameweek rank |
+|---|---|---|---|---|---|
+| Before (#59) | 0.201 | 12% | 2.52 | +0.23 | 0.453 |
+| **With odds** | **0.211** | 12% | **2.51** | **+0.22** | 0.441 |
+
+A small gain for one gameweek: every number is the same or better, most for forwards (rank 0.36 to 0.41).
+Over 5 gameweeks the ranking is slightly lower (0.44 vs 0.45, within the noise for 141 players). In the app
+the odds only exist for the next gameweek's matches, so the one-gameweek test is the one that counts; they
+were kept. Odds are used only as information, never for betting.
+
 FPL does not keep its own past predictions (`ep_next`), so the daily refresh now saves them to `data/ep_next_log.csv`, to compare with xPts in future weeks.
 
 To run it yourself (the download takes a few minutes):
@@ -191,6 +229,7 @@ python src/backtest/replay.py          # predictions for past gameweeks
 python src/backtest/metrics.py         # the accuracy table
 python src/backtest/chart.py           # the chart above
 python src/backtest/calibration.py     # the per-position factor test (train/test split)
+python src/odds/fetch_odds.py          # bookmaker odds (optional, used by replay.py if present)
 python src/backtest/compare.py data/processed/backtest_predictions_before.csv   # before vs after a change
 ```
 

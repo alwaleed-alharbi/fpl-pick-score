@@ -74,3 +74,30 @@ def test_small_sample_is_pulled_to_the_average():
 def test_each_upcoming_game_gets_a_value():
     out = run([player(1, 1)])
     assert len(out[1]["xp"]) == 1 and all(v >= 0 for v in out[1]["xp"])
+
+
+# ---- recent form (issue #57) ----
+def game(rnd, minutes):
+    return {"round": rnd, "minutes": minutes}
+
+
+def test_recent_form_uses_only_the_last_five_earlier_games():
+    rows = [game(r, 90) for r in range(1, 6)] + [game(r, 0) for r in range(6, 9)] + [game(9, 90)]
+    form = xpts.recent_form(rows, before_round=9)  # round 9 and later must be ignored
+    assert form["played"] == 2 / 5        # rounds 4-8: played 4 and 5, benched 6, 7, 8
+    assert form["minutes"] == 180 / 5
+    assert xpts.recent_form(rows, before_round=1) is None  # no earlier games
+
+
+def test_benched_lately_means_fewer_points():
+    boot, fixtures = world([player(1, 1)])
+    regular = [game(r, 90) for r in range(1, 6)]
+    benched = [game(1, 90), game(2, 90), game(3, 0), game(4, 0), game(5, 0)]
+    out_regular = xpts.build_xpts(boot, fixtures, {"1": regular})
+    out_benched = xpts.build_xpts(boot, fixtures, {"1": benched})
+    assert out_benched[1]["xp"][0] < out_regular[1]["xp"][0]
+
+
+def test_no_history_still_works():
+    boot, fixtures = world([player(1, 1)])
+    assert xpts.build_xpts(boot, fixtures)[1]["xp"][0] > 0

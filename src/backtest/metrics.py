@@ -109,7 +109,10 @@ def is_regular(row):
 def main():
     rows = load()
     regulars = [r for r in rows if is_regular(r)]
-    groups = {"All players": rows, "Regulars": regulars}
+    groups = {"All players": rows, "Regulars": regulars,
+              # train/test split: settings were chosen on GW6-10, so GW11-15 is the fair check
+              "Regulars GW6-10": [r for r in regulars if r["gw"] <= 10],
+              "Regulars GW11-15": [r for r in regulars if r["gw"] >= 11]}
     for position in ("GKP", "DEF", "MID", "FWD"):
         groups[f"Regulars {position}"] = [r for r in regulars if r["position"] == position]
 

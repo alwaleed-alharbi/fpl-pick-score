@@ -264,16 +264,17 @@ function armbandHtml(playerId) {
 
 function spotHtml(slot) {
   const player = playersById[squad[slot.id]];
+  const swap = swapState(slot);
   if (!player) {
     return `
-      <div class="spot" data-slot="${slot.id}" data-position="${slot.position}">
+      <div class="spot ${swap.cls}" data-slot="${slot.id}" data-position="${slot.position}">
         <div class="empty"><span class="plus">+</span><span class="pos">${labelOf(slot.position)}</span></div>
       </div>`;
   }
   const team = teamsById[player.team_id];
   const fixture = nextFixture(team);
   return `
-    <div class="spot" data-slot="${slot.id}" data-position="${slot.position}">
+    <div class="spot ${swap.cls}" data-slot="${slot.id}" data-position="${slot.position}" ${swap.why ? `title="${escapeHtml(swap.why)}"` : ""}>
       <button class="remove" data-remove="${slot.id}" aria-label="Remove ${escapeHtml(player.name)}">&times;</button>
       <span class="score ${scoreTier(player)}">${scoreText(player)}</span>
       ${armbandHtml(player.player_id)}
@@ -282,6 +283,69 @@ function spotHtml(slot) {
       <div class="pts">${gwLabel()}: ${gwPoints(player)}</div>
       <div class="info ${fixture ? fixture.level : ""}">${fixture ? fixture.text : team.team_short}</div>
     </div>`;
+}
+
+// ---------- swap a substitute (issue #70) ----------
+// Swap mode starts from a player card: the pitch then shows which players he can swap with
+// (the rule is substitute() in web/rules.js), and a bar explains what to do, with Cancel.
+let swapFrom = null;      // the slot the swap started from, or null
+let swapMessage = "";     // why the last tapped player could not be swapped
+
+const currentFormation = () => FORMATIONS[formationSelect.value];
+const positionOfPlayer = (id) => playersById[id] && playersById[id].position;
+
+// the result of swapping `swapFrom` with `slotId`, from the bench player's side
+function trySwap(slotId) {
+  const [bench, starter] = swapFrom.startsWith("BEN-") ? [swapFrom, slotId] : [slotId, swapFrom];
+  return substitute(squad, positionOfPlayer, currentFormation(), bench, starter);
+}
+
+function startSwap(slotId) {
+  swapFrom = slotId;
+  swapMessage = "";
+  render();
+}
+
+function cancelSwap() {
+  swapFrom = null;
+  swapMessage = "";
+  render();
+}
+
+function finishSwap(result) {
+  squad = result.squad;
+  formationSelect.value = result.formation;
+  // FPL's captain and vice-captain must start: a benched captain hands the armband to the vice
+  const starters = new Set(Object.entries(squad).filter(([s]) => !s.startsWith("BEN-")).map(([, id]) => id));
+  if (captainId !== null && !starters.has(captainId)) { captainId = starters.has(viceId) ? viceId : null; viceId = null; }
+  if (viceId !== null && !starters.has(viceId)) viceId = null;
+  swapFrom = null;
+  swapMessage = "";
+  save();
+  render();
+}
+
+// classes for a spot while swap mode is on: the start, a possible swap, or not possible (with why)
+function swapState(slot) {
+  if (!swapFrom) return { cls: "", why: "" };
+  if (slot.id === swapFrom) return { cls: "swap-source", why: "" };
+  const sameSide = slot.id.startsWith("BEN-") === swapFrom.startsWith("BEN-");
+  if (sameSide || !squad[slot.id]) return { cls: "swap-no", why: "Pick a player from the other group (starters or substitutes)." };
+  const result = trySwap(slot.id);
+  return result.ok ? { cls: "swap-ok", why: "" } : { cls: "swap-no", why: result.reason };
+}
+
+function renderSwapBar() {
+  const bar = $("swapBar");
+  bar.hidden = !swapFrom;
+  document.body.classList.toggle("swapping", Boolean(swapFrom));
+  if (!swapFrom) return;
+  const player = playersById[squad[swapFrom]];
+  const target = swapFrom.startsWith("BEN-") ? "a starter" : "a substitute";
+  bar.innerHTML = `
+    <span><strong>Swap ${escapeHtml(player.name)}:</strong> tap ${target} with a green ring.
+      ${swapMessage ? `<em class="swap-why">${escapeHtml(swapMessage)}</em>` : ""}</span>
+    <button type="button" class="secondary" data-swap-cancel="1">Cancel</button>`;
 }
 
 function render() {
@@ -293,6 +357,7 @@ function render() {
   benchElement.innerHTML = bench.map(spotHtml).join("");
   renderStats([...rows.flat(), ...bench]);
   renderPlanner();
+  renderSwapBar();
 }
 
 function captainCardHtml() {
@@ -404,6 +469,7 @@ function openDetail(slotId, position) {
       <button class="secondary ${player.player_id === captainId ? "on" : ""}" data-captain="${player.player_id}">${player.player_id === captainId ? "Captain ✓" : "Make captain"}</button>
       <button class="secondary ${player.player_id === viceId ? "on" : ""}" data-vice="${player.player_id}">${player.player_id === viceId ? "Vice-captain ✓" : "Make vice-captain"}</button>
     </div>
+    <button class="secondary" data-sub-start="${slotId}">${slotId.startsWith("BEN-") ? "Bring into the starting 11" : "Swap with a substitute"}</button>
     <button class="secondary" data-change="1">Choose another player</button>`;
   detailOverlay.hidden = false;
 }
@@ -1139,6 +1205,15 @@ async function renderNews() {
 
 // ---------- events ----------
 function onSlotClick(event) {
+  if (swapFrom) {
+    const spot = event.target.closest(".spot");
+    if (!spot) return;
+    if (spot.dataset.slot === swapFrom) return cancelSwap(); // tap the same player again to cancel
+    const state = swapState({ id: spot.dataset.slot });
+    if (state.cls === "swap-ok") finishSwap(trySwap(spot.dataset.slot));
+    else { swapMessage = state.why; renderSwapBar(); }
+    return;
+  }
   const removeButton = event.target.closest("[data-remove]");
   if (removeButton) {
     delete squad[removeButton.dataset.remove];
@@ -1169,6 +1244,9 @@ function forgetTeam() {
 function setupEvents() {
   $("forgetTeam").addEventListener("click", forgetTeam);
   pitchElement.addEventListener("click", onSlotClick);
+  $("swapBar").addEventListener("click", (event) => {
+    if (event.target.closest("[data-swap-cancel]")) cancelSwap();
+  });
   benchElement.addEventListener("click", onSlotClick);
   formationSelect.addEventListener("change", () => {
     save();
@@ -1198,6 +1276,7 @@ function setupEvents() {
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
+    if (swapFrom) cancelSwap();
     if (!overlay.hidden) closePicker();
     if (!detailOverlay.hidden) closeDetail();
   });
@@ -1213,6 +1292,13 @@ function setupEvents() {
     render();
   });
   detailBody.addEventListener("click", (event) => {
+    const subStart = event.target.closest("[data-sub-start]");
+    if (subStart) {
+      const slot = subStart.dataset.subStart;
+      closeDetail();
+      startSwap(slot);
+      return;
+    }
     const infoSwap = event.target.closest("[data-info-swap]");
     if (infoSwap) {
       squad[infoSwap.dataset.infoSwapSlot] = Number(infoSwap.dataset.infoSwap);

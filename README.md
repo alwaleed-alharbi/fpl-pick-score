@@ -57,7 +57,7 @@ python src/transform/load_duckdb.py        # build the cleaned tables
 python src/scoring/build_pick_scores.py    # build the pick_scores table
 python src/export/export_web_data.py       # write the data file for the website
 python -m pytest -v                        # check the score rules
-node --test tests/*.test.js                # check the website rules (Compare page)
+node --test tests/*.test.js                # check the website rules (Compare page, team rules)
 ```
 
 Or run all four steps at once:
@@ -236,6 +236,14 @@ python src/backtest/compare.py data/processed/backtest_predictions_before.csv   
 
 To compare a change, copy `backtest_predictions.csv` to `backtest_predictions_before.csv` before you change the model, then re-run `replay.py`.
 
+## Team rules (issue #68)
+
+Like the real game, a squad can have **at most 3 players from the same club**. In the player picker, players from
+a club you already have 3 of are faded, cannot be picked and say "3 from Arsenal already". Replacing a player with
+another from the same club is still allowed, because the one leaving does not count. "Better options" and the
+transfer planner never suggest a 4th player from one club. The rule lives in one place, `web/rules.js`
+(`MAX_PER_CLUB`), and is tested in `tests/rules.test.js`.
+
 ## How the Compare page works
 
 Open **Compare** in the menu, choose a position (GKP, DEF, MID or FWD) and search for 2 or 3 players by name or
@@ -315,3 +323,4 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ Backtest: xPts measured against past gameweeks and simple baselines
 - ✅ Compare page: 2 or 3 players of the same position side by side, best value in bold
 - ✅ Radar chart on the Compare page: each player as a layer on 8 corners, scored 0-100 against the best in the position
+- ✅ FPL rule: at most 3 players from the same club

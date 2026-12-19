@@ -16,4 +16,59 @@ function clubIsFull(squad, playersById, player, slotId) {
   return clubCount(squad, playersById, player.team_id, slotId) >= MAX_PER_CLUB;
 }
 
-if (typeof module !== "undefined") module.exports = { MAX_PER_CLUB, clubCount, clubIsFull };
+// ---------- substitutions (issue #70) ----------
+// FPL's starting 11: 1 goalkeeper and between these numbers of outfield players.
+const LINE_LIMITS = { DEF: [3, 5], MID: [2, 5], FWD: [1, 3] };
+const LINE_NAMES = { DEF: "defenders", MID: "midfielders", FWD: "forwards" };
+
+// The starter spots of a formation [DEF, MID, FWD], e.g. [4, 4, 2] -> { DEF: ["DEF-0", ..., "DEF-3"], ... }.
+function starterSlots([defenders, midfielders, forwards]) {
+  const spots = (position, count) => Array.from({ length: count }, (_, i) => `${position}-${i}`);
+  return { GKP: spots("GKP", 1), DEF: spots("DEF", defenders), MID: spots("MID", midfielders), FWD: spots("FWD", forwards) };
+}
+
+// Swap the player on bench spot `benchSlot` with the starter on `starterSlot`.
+// squad: { slotId: playerId }; positionOf(playerId) -> "GKP" | "DEF" | "MID" | "FWD"; formation: [DEF, MID, FWD].
+// Returns { ok: true, squad, formation } with the starters moved into the new formation's spots,
+// or { ok: false, reason } when FPL would not allow it. The squad passed in is never changed.
+function substitute(squad, positionOf, formation, benchSlot, starterSlot) {
+  const fail = (reason) => ({ ok: false, reason });
+  if (!benchSlot.startsWith("BEN-") || starterSlot.startsWith("BEN-")) return fail("Pick one substitute and one starter.");
+  const inId = squad[benchSlot];
+  const outId = squad[starterSlot];
+  if (inId == null || outId == null) return fail("Both spots need a player.");
+  const inPos = positionOf(inId);
+  const outPos = positionOf(outId);
+  if ((inPos === "GKP") !== (outPos === "GKP")) return fail("A goalkeeper can only swap with a goalkeeper.");
+
+  // the new number of players in each line
+  const counts = { GKP: 1, DEF: formation[0], MID: formation[1], FWD: formation[2] };
+  counts[outPos] -= 1;
+  counts[inPos] += 1;
+  for (const [position, [min, max]] of Object.entries(LINE_LIMITS)) {
+    if (counts[position] < min) return fail(`You need at least ${min} ${LINE_NAMES[position]}.`);
+    if (counts[position] > max) return fail(`You can play at most ${max} ${LINE_NAMES[position]}.`);
+  }
+
+  // the starters of each line, in their current order: the one leaving out, the one coming in last
+  const oldSlots = starterSlots(formation);
+  const lines = {};
+  for (const position of Object.keys(oldSlots)) {
+    lines[position] = oldSlots[position].map((slot) => squad[slot]).filter((id) => id != null && id !== outId);
+  }
+  lines[inPos].push(inId);
+
+  const result = { ...squad };
+  Object.values(oldSlots).flat().forEach((slot) => delete result[slot]);
+  const newFormation = [counts.DEF, counts.MID, counts.FWD];
+  const newSlots = starterSlots(newFormation);
+  for (const position of Object.keys(newSlots)) {
+    lines[position].forEach((id, i) => { result[newSlots[position][i]] = id; });
+  }
+  result[benchSlot] = outId; // the starter goes to the substitute's bench spot
+  return { ok: true, squad: result, formation: newFormation.join("-") };
+}
+
+if (typeof module !== "undefined") {
+  module.exports = { MAX_PER_CLUB, clubCount, clubIsFull, LINE_LIMITS, starterSlots, substitute };
+}

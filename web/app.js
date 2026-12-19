@@ -168,15 +168,13 @@ function plannerSuggestions() {
     if (!current) continue;
     const others = Object.entries(squad).filter(([id]) => id !== slot.id).map(([, pid]) => playersById[pid]).filter(Boolean);
     const taken = new Set(others.map((p) => p.player_id));
-    const teamCounts = {};
-    others.forEach((p) => { teamCounts[p.team_id] = (teamCounts[p.team_id] || 0) + 1; });
     const budget = BUDGET - others.reduce((sum, p) => sum + p.price, 0);
 
     let best = null;
     for (const candidate of data.players) {
       if (candidate.position !== current.position || taken.has(candidate.player_id)) continue;
       if ((candidate.minutes || 0) < MIN_MINUTES_FOR_SUGGESTION || candidate.price > budget) continue;
-      if ((teamCounts[candidate.team_id] || 0) >= 3) continue;
+      if (clubIsFull(squad, playersById, candidate, slot.id)) continue; // max 3 per club (web/rules.js)
       if (!best || xpts(candidate) > xpts(best)) best = candidate;
     }
     if (!best) continue;
@@ -356,7 +354,8 @@ function openDetail(slotId, position) {
         !taken.has(p.player_id) &&
         p.pick_score != null &&
         p.pick_score > (player.pick_score ?? 0) &&
-        p.price <= budgetForSlot
+        p.price <= budgetForSlot &&
+        !clubIsFull(squad, playersById, p, slotId)
     )
     .sort((a, b) => b.pick_score - a.pick_score)
     .slice(0, 6);
@@ -607,10 +606,14 @@ function renderPickerList() {
   pickerList.innerHTML = matches
     .map((p) => {
       const team = teamsById[p.team_id];
+      // FPL rule: max 3 per club (the player leaving this slot does not count)
+      const clubFull = !taken.has(p.player_id) && clubIsFull(squad, playersById, p, activeSlot);
+      const note = clubFull ? `${MAX_PER_CLUB} from ${escapeHtml(team.team_name)} already` : escapeHtml(team.team_name);
       return `
-        <div class="player-row ${taken.has(p.player_id) ? "taken" : ""}" data-player="${p.player_id}">
+        <div class="player-row ${taken.has(p.player_id) || clubFull ? "taken" : ""} ${clubFull ? "club-full" : ""}"
+          data-player="${p.player_id}" aria-disabled="${taken.has(p.player_id) || clubFull}">
           <img src="${shirtUrl(team.team_code)}" alt="">
-          <div class="who"><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(team.team_name)}</span></div>
+          <div class="who"><strong>${escapeHtml(p.name)}</strong><span>${note}</span></div>
           <span class="price">£${p.price.toFixed(1)}m</span>
           <span class="badge ${scoreTier(p)}">${scoreText(p)}</span>
         </div>`;

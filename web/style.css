@@ -298,6 +298,10 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 }
 .player-row:hover { background: var(--tint); }
 .player-row.taken { opacity: 0.4; cursor: not-allowed; }
+/* a full club: the player is faded, but the reason stays easy to read */
+.player-row.club-full { opacity: 1; }
+.player-row.club-full > img, .player-row.club-full strong, .player-row.club-full .price, .player-row.club-full .badge { opacity: 0.45; }
+.player-row.club-full .who span { color: #b42318; font-weight: 700; }
 .player-row img { width: 36px; height: 36px; object-fit: contain; }
 .player-row .who { flex: 1; }
 .player-row .who strong { display: block; }

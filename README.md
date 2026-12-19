@@ -244,6 +244,21 @@ another from the same club is still allowed, because the one leaving does not co
 transfer planner never suggest a 4th player from one club. The rule lives in one place, `web/rules.js`
 (`MAX_PER_CLUB`), and is tested in `tests/rules.test.js`.
 
+### Substitutes (issue #70)
+
+You can swap a substitute with a starter, like the real game. Tap a player, then **"Bring into the starting 11"**
+(for a sub) or **"Swap with a substitute"** (for a starter). The players he can swap with get a green ring, the
+others fade, and tapping a faded one says why (for example "You need at least 3 defenders"). Cancel, Esc or tapping
+the same player again ends swap mode.
+
+- **The FPL rules:** 1 goalkeeper, 3-5 defenders, 2-5 midfielders and 1-3 forwards. A goalkeeper only swaps with a goalkeeper.
+- **The formation follows the swap:** a midfielder on for a defender turns 4-4-2 into 3-5-2.
+- **Captain:** if the captain goes to the bench, the vice-captain takes the armband.
+- **The formation menu** only offers shapes that show every starter, so it can never hide a player.
+  With a full starting 11 that is one shape: change it with swaps.
+
+The rules are `substitute()` and `fittingFormations()` in `web/rules.js`, tested in `tests/rules.test.js`.
+
 ## How the Compare page works
 
 Open **Compare** in the menu, choose a position (GKP, DEF, MID or FWD) and search for 2 or 3 players by name or
@@ -324,3 +339,4 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ Compare page: 2 or 3 players of the same position side by side, best value in bold
 - ✅ Radar chart on the Compare page: each player as a layer on 8 corners, scored 0-100 against the best in the position
 - ✅ FPL rule: at most 3 players from the same club
+- ✅ Substitutes: swap a sub into the starting 11, the formation follows, and the formation menu never hides a player

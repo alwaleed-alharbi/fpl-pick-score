@@ -87,3 +87,11 @@ test("sub: needs a substitute and a starter, both filled, and never changes the 
   substitute(team442, positionOf, [4, 4, 2], "BEN-2", "DEF-0");
   assert.strictEqual(team442["DEF-0"], 2);
 });
+
+test("sub: never overwrites a player hidden by a hand-picked formation", () => {
+  // 4-4-2 on screen, but an old third forward still sits in FWD-2 (hidden): bringing on a forward would land there
+  const team = { ...team442, "FWD-2": 98 };
+  const r = substitute(team, (id) => (id === 98 ? "FWD" : POS[id]), [4, 4, 2], "BEN-3", "MID-0");
+  assert.strictEqual(r.ok, false);
+  assert.match(r.reason, /hidden by the formation menu/);
+});

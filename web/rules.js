@@ -62,6 +62,9 @@ function substitute(squad, positionOf, formation, benchSlot, starterSlot) {
   Object.values(oldSlots).flat().forEach((slot) => delete result[slot]);
   const newFormation = [counts.DEF, counts.MID, counts.FWD];
   const newSlots = starterSlots(newFormation);
+  // safety: a player hidden by a hand-picked formation must never be overwritten (and lost)
+  const hidden = Object.values(newSlots).flat().filter((slot) => result[slot] != null);
+  if (hidden.length) return fail("One of your players is hidden by the formation menu. Pick a formation that shows him first.");
   for (const position of Object.keys(newSlots)) {
     lines[position].forEach((id, i) => { result[newSlots[position][i]] = id; });
   }

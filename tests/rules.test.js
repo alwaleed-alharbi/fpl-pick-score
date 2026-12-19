@@ -1,7 +1,7 @@
 // Tests for the FPL team rules (web/rules.js). Run with: node --test tests/*.test.js
 const test = require("node:test");
 const assert = require("node:assert");
-const { clubCount, clubIsFull, substitute } = require("../web/rules.js");
+const { clubCount, clubIsFull, substitute, compactStarters, fittingFormations } = require("../web/rules.js");
 
 // players 1-4 play for club 10 (think Arsenal), player 5 for club 20
 const playersById = { 1: { team_id: 10 }, 2: { team_id: 10 }, 3: { team_id: 10 }, 4: { team_id: 10 }, 5: { team_id: 20 } };
@@ -94,4 +94,23 @@ test("sub: never overwrites a player hidden by a hand-picked formation", () => {
   const r = substitute(team, (id) => (id === 98 ? "FWD" : POS[id]), [4, 4, 2], "BEN-3", "MID-0");
   assert.strictEqual(r.ok, false);
   assert.match(r.reason, /hidden by the formation menu/);
+});
+
+// ---------- formation menu (step 3b) ----------
+const FORMATIONS = { "5-4-1": [5, 4, 1], "4-4-2": [4, 4, 2], "4-3-3": [4, 3, 3], "3-5-2": [3, 5, 2], "3-4-3": [3, 4, 3] };
+
+test("formation menu: a full starting 11 fits exactly one formation", () => {
+  assert.deepStrictEqual(fittingFormations(team442, FORMATIONS), ["4-4-2"]);
+});
+
+test("formation menu: with empty spots, every formation with room for all starters is offered", () => {
+  const sevenStarters = { "GKP-0": 1, "DEF-0": 2, "DEF-1": 3, "DEF-2": 4, "MID-0": 6, "MID-1": 7, "FWD-0": 10 };
+  assert.deepStrictEqual(fittingFormations(sevenStarters, FORMATIONS), Object.keys(FORMATIONS));
+  const twoForwards = { ...sevenStarters, "FWD-1": 11 };
+  assert.deepStrictEqual(fittingFormations(twoForwards, FORMATIONS), ["4-4-2", "4-3-3", "3-5-2", "3-4-3"]);
+});
+
+test("formation menu: starters are packed to the left, the bench stays as it is", () => {
+  const gaps = { "DEF-0": 2, "DEF-2": 3, "DEF-3": 4, "BEN-2": 14 };
+  assert.deepStrictEqual(compactStarters(gaps), { "DEF-0": 2, "DEF-1": 3, "DEF-2": 4, "BEN-2": 14 });
 });

@@ -348,7 +348,21 @@ function renderSwapBar() {
     <button type="button" class="secondary" data-swap-cancel="1">Cancel</button>`;
 }
 
+// The formation menu only offers shapes that show every starter (web/rules.js), so changing it
+// can never hide a player. With a full starting 11 there is one shape: change it with swaps.
+function tidyFormation() {
+  squad = compactStarters(squad); // close gaps left by removed players: DEF-0, DEF-2 -> DEF-0, DEF-1
+  const fits = fittingFormations(squad, FORMATIONS);
+  for (const option of formationSelect.options) option.disabled = !fits.includes(option.value);
+  if (!fits.includes(formationSelect.value) && fits.length) {
+    formationSelect.value = fits[0]; // an older saved team with a hidden player: show him again
+    save();
+  }
+  $("formationNote").textContent = fits.length === 1 ? "Change the shape by swapping a substitute in." : "";
+}
+
 function render() {
+  tidyFormation();
   ensureCaptainsValid();
   const { rows, bench } = visibleSlots();
   pitchElement.innerHTML = rows

@@ -72,6 +72,40 @@ function substitute(squad, positionOf, formation, benchSlot, starterSlot) {
   return { ok: true, squad: result, formation: newFormation.join("-") };
 }
 
+// ---------- formation menu (issue #70, step 3b) ----------
+// Starters packed to the left of each line: DEF-0, DEF-2, DEF-3 become DEF-0, DEF-1, DEF-2.
+// Then "how many players in a line" is all a formation needs to show every one of them.
+function compactStarters(squad) {
+  const result = {};
+  const lines = {};
+  for (const [slot, id] of Object.entries(squad)) {
+    if (id == null) continue;
+    const [line, index] = slot.split("-");
+    if (line === "BEN") { result[slot] = id; continue; }
+    (lines[line] = lines[line] || []).push([Number(index), id]);
+  }
+  for (const [line, entries] of Object.entries(lines)) {
+    entries.sort((a, b) => a[0] - b[0]).forEach(([, id], i) => { result[`${line}-${i}`] = id; });
+  }
+  return result;
+}
+
+// The formations that show every starter: each line has at least as many spots as players.
+// With a full starting 11 that is exactly one formation; with empty spots there are more.
+function fittingFormations(squad, formations) {
+  const count = { DEF: 0, MID: 0, FWD: 0 };
+  for (const slot of Object.keys(compactStarters(squad))) {
+    const line = slot.split("-")[0];
+    if (line in count) count[line] += 1;
+  }
+  return Object.keys(formations).filter((name) => {
+    const [d, m, f] = formations[name];
+    return d >= count.DEF && m >= count.MID && f >= count.FWD;
+  });
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { MAX_PER_CLUB, clubCount, clubIsFull, LINE_LIMITS, starterSlots, substitute };
+  module.exports = {
+    MAX_PER_CLUB, clubCount, clubIsFull, LINE_LIMITS, starterSlots, substitute, compactStarters, fittingFormations,
+  };
 }

@@ -298,8 +298,12 @@ Each player shows the reasons: the fixture (home or away, easy, medium or hard),
 the last 5) and warnings for a **chance of playing** under 100% or a **rotation risk** (under 60 minutes a game
 lately). On equal xPts the safer player goes first. xPts already includes the chance of playing, so it is not
 counted twice. The radar is hidden in this mode, because its 0-100 scale only compares players of one position.
-This uses its own next-gameweek ranking, not the Team page's "Best captain" card (which is based on Pick Score).
 The rule is `captainPicks()` in `web/compare.js`, tested in `tests/compare.test.js`.
+
+**Best captain on My Team (issue #74).** The "Best captain" tile above the pitch uses the **same rule** for your
+11 starters, so both pages always name the same captain. It shows **C** and **V** with their next-gameweek xPts
+and the same reasons (fixture, double or blank gameweek, chance of playing, rotation risk); **Use suggestion**
+gives them the armbands. (Before #74 this tile used a Pick Score based captain score, which has been removed.)
 
 ## How the Price Changes page works
 
@@ -352,3 +356,4 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ FPL rule: at most 3 players from the same club
 - ✅ Substitutes: swap a sub into the starting 11, the formation follows, and the formation menu never hides a player
 - ✅ Captain mode on the Compare page: players from any position, captain and vice-captain by next-gameweek xPts, with reasons
+- ✅ My Team "Best captain" tile uses the same next-gameweek xPts rule as Compare, with C, V and reasons

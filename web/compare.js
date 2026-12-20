@@ -28,4 +28,54 @@ function radarPolygon(scores, cx, cy, r) {
   return scores.map((s, i) => radarPoint(i, scores.length, s, cx, cy, r).join(",")).join(" ");
 }
 
-if (typeof module !== "undefined") module.exports = { bestIndexes, radarPoint, radarPolygon };
+// ---------- captain mode, issue #72 ----------
+// A player's expected points for ONE gameweek. xp has one number per upcoming game, in the same
+// order as the team's fixtures, so we add up the games in that gameweek: 2 games in a double
+// gameweek, 0 in a blank one.
+function gameweekXpts(xp, fixtures, gw) {
+  return fixtures.reduce((sum, f, i) => (f.gw === gw ? sum + (xp[i] ?? 0) : sum), 0);
+}
+
+const ROTATION_MINUTES = 60; // under this many minutes a game (last 5 games) = may be benched
+
+// Rank 2-3 players from any position for next gameweek's captaincy.
+// Each candidate: { id, xp, fixtures: [{ gw, home, diff, oppName }], availability, minutes, form }.
+// Returns the same players, best first, each with { xpts, games, role: "C" | "V" | null, reasons }.
+// xp already includes the chance of playing, so we do NOT multiply by availability again;
+// it only shows up as a warning.
+function captainPicks(candidates, gw) {
+  const ranked = candidates
+    .map((p) => {
+      const games = p.fixtures.filter((f) => f.gw === gw);
+      return { ...p, games: games.length, gameList: games, xpts: gameweekXpts(p.xp, p.fixtures, gw) };
+    })
+    // most xPts first; on a tie the safer player (more likely to play, more minutes) goes first
+    .sort((a, b) => b.xpts - a.xpts || b.availability - a.availability || b.minutes - a.minutes);
+
+  const roles = ["C", "V"];
+  return ranked.map((p) => {
+    const role = p.xpts > 0 ? roles.shift() ?? null : null; // a player with no game can't wear the armband
+    return { ...p, role, reasons: captainReasons(p, role) };
+  });
+}
+
+// Short, plain reasons shown under each player.
+function captainReasons(p, role) {
+  const reasons = [];
+  if (role === "C") reasons.push(`Highest xPts next gameweek: ${p.xpts.toFixed(1)}`);
+  if (role === "V") reasons.push(`Second highest xPts: ${p.xpts.toFixed(1)}`);
+  if (p.games === 0) reasons.push("No game next gameweek (blank)");
+  if (p.games >= 2) reasons.push(`Double gameweek: ${p.games} games`);
+  for (const f of p.gameList) {
+    const ease = f.diff <= 2 ? "easy" : f.diff >= 4 ? "hard" : "medium";
+    reasons.push(`${f.home ? "Home" : "Away"} vs ${f.oppName} (${ease})`);
+  }
+  if (p.availability === 0) reasons.push("⚠ Not expected to play");
+  else if (p.availability < 1) reasons.push(`⚠ ${Math.round(p.availability * 100)}% chance to play`);
+  if (p.minutes < ROTATION_MINUTES) reasons.push(`⚠ Rotation risk: ${Math.round(p.minutes)} min a game lately`);
+  return reasons;
+}
+
+if (typeof module !== "undefined") {
+  module.exports = { bestIndexes, radarPoint, radarPolygon, gameweekXpts, captainPicks };
+}

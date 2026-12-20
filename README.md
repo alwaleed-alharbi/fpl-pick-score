@@ -236,6 +236,48 @@ python src/backtest/compare.py data/processed/backtest_predictions_before.csv   
 
 To compare a change, copy `backtest_predictions.csv` to `backtest_predictions_before.csv` before you change the model, then re-run `replay.py`.
 
+### Captain backtest (issue #76)
+
+**Question:** if you had always captained the player with the highest xPts, would you have scored more captain
+points than with the simple rules most managers use?
+
+**Method.** For every replayed gameweek (GW6 to GW15) we take a fair shortlist: the **top 15 players by points
+per game so far** (450+ minutes before that gameweek). Each rule picks one captain from that same shortlist, using
+only what was known before the gameweek, and scores the captain's real points (the captain bonus = his points once more).
+
+![Captain points added up, week by week](docs/captain_backtest.svg)
+
+| Rule | Captain points | Per GW | Picked the best | Lost vs perfect |
+|---|---|---|---|---|
+| **xPts (our model)** | **55** | **5.5** | 2 of 10 | 44 |
+| Form (last 4 GWs) | 39 | 3.9 | 2 of 10 | 60 |
+| Average pick (a random captain from the shortlist) | 35.5 | 3.6 | 0 of 10 | 63.5 |
+| Points per game | 15 | 1.5 | 1 of 10 | 84 |
+| Perfect hindsight (impossible, the ceiling) | 99 | 9.9 | 10 of 10 | 0 |
+
+**Result in plain words:** captaining by xPts gave the most captain points: 16 more than form, about 20 more than
+a random pick from the shortlist and 40 more than points per game. Even so it missed 44 points against perfect
+hindsight; nobody picks the best captain every week.
+
+**Why points per game did worse than random:** João Pedro had the best points per game (7.83) but was injured
+after GW9. Points per game only counts games he played, so it stayed at 7.83 and the rule captained him for six
+weeks in a row for 0 points (the flat green line). xPts includes the chance of playing, so it dropped him at once.
+
+**Limits, read before trusting it:**
+- **Small sample.** 10 gameweeks only; Haaland's 13 in GW7 alone is a quarter of the xPts total. Another season could change the order.
+- **No injury news in the data.** A real manager would not captain an injured player, so the points per game rule looks worse here than it would in real life.
+- **The shortlist is a choice.** A different pool (say the 10 most owned players) could give different numbers.
+
+Run it yourself (after `replay.py`):
+
+```bash
+python src/backtest/captain.py         # picks per gameweek + the table, saved to data/processed/captain_backtest.json
+python src/backtest/captain_chart.py   # the chart above, saved to docs/captain_backtest.svg
+```
+
+The rules are in `src/backtest/captain.py`, tested in `tests/test_captain_backtest.py` (including a check that the
+real points can never change the xPts, points per game or form pick).
+
 ## Team rules (issue #68)
 
 Like the real game, a squad can have **at most 3 players from the same club**. In the player picker, players from
@@ -357,3 +399,4 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ Substitutes: swap a sub into the starting 11, the formation follows, and the formation menu never hides a player
 - ✅ Captain mode on the Compare page: players from any position, captain and vice-captain by next-gameweek xPts, with reasons
 - ✅ My Team "Best captain" tile uses the same next-gameweek xPts rule as Compare, with C, V and reasons
+- ✅ Captain backtest: the xPts captain beat form, points per game and a random pick over GW6-GW15 (small sample, see limits)

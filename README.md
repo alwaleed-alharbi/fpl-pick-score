@@ -290,6 +290,17 @@ Each player also has their own line style (solid, dashed, dotted), so the layers
 Tap a player to hide or show their layer; the table under the chart shows the real numbers, best in bold.
 Keepers have almost nothing on Goals, Chances and Defence; different corners per position can come later.
 
+**Captain mode (issue #72).** The fifth button, **Captain**, compares 2 or 3 players from **any position**
+(for example Haaland vs a midfielder vs a defender) to choose next gameweek's captain. A card on top ranks them by
+**expected points (xPts) for the next gameweek**, so a double gameweek adds both games and a blank gameweek is 0.
+The highest gets the **C** badge and the second the **V** (vice-captain); a player with no game never gets one.
+Each player shows the reasons: the fixture (home or away, easy, medium or hard), form (average points per game in
+the last 5) and warnings for a **chance of playing** under 100% or a **rotation risk** (under 60 minutes a game
+lately). On equal xPts the safer player goes first. xPts already includes the chance of playing, so it is not
+counted twice. The radar is hidden in this mode, because its 0-100 scale only compares players of one position.
+This uses its own next-gameweek ranking, not the Team page's "Best captain" card (which is based on Pick Score).
+The rule is `captainPicks()` in `web/compare.js`, tested in `tests/compare.test.js`.
+
 ## How the Price Changes page works
 
 FPL's real price algorithm is secret, so this page is a **prediction**, not a fact. `src/prices/build_prices.py` reads the official FPL data (net transfers this gameweek, ownership, price) and ranks players by net transfers as a share of all managers. Strong one-sided pressure is labelled **Likely**; a weaker signal is **Unverified**. Players owned by under 0.5% of managers or unavailable are skipped. It runs in the daily refresh and can be run alone with `python src/prices/build_prices.py`.
@@ -340,3 +351,4 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ Radar chart on the Compare page: each player as a layer on 8 corners, scored 0-100 against the best in the position
 - ✅ FPL rule: at most 3 players from the same club
 - ✅ Substitutes: swap a sub into the starting 11, the formation follows, and the formation menu never hides a player
+- ✅ Captain mode on the Compare page: players from any position, captain and vice-captain by next-gameweek xPts, with reasons

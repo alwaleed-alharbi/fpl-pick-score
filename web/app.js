@@ -833,7 +833,7 @@ function showPage() {
     $("heroText").textContent = "Players who may rise or fall in price soon. These are predictions from transfer trends, not facts.";
   } else if (page === "compare") {
     $("heroTitle").textContent = "Compare players";
-    $("heroText").textContent = "Pick 2 or 3 players of the same position and see them side by side.";
+    $("heroText").textContent = "Pick 2 or 3 players of the same position and see them side by side, or use Captain mode to compare any positions.";
   } else if (page === "news") {
     $("heroTitle").textContent = "News";
     $("heroText").textContent = "Press conferences, injury updates and leaks from open sources, each marked by how reliable it is.";
@@ -856,26 +856,30 @@ function showPage() {
 
 // ---------- compare page ----------
 const COMPARE_MAX = 3;
-let comparePosition = "MID";
+let comparePosition = "MID"; // GKP, DEF, MID, FWD, or CAPTAIN (any position, issue #72)
 let compareIds = []; // the chosen players, in the order they were picked
+const COMPARE_MODES = { GKP: "GKP", DEF: "DEF", MID: "MID", FWD: "FWD", CAPTAIN: "Captain" };
+const captainMode = () => comparePosition === "CAPTAIN";
 
 // The page frame is drawn once; the chips and the search results are redrawn on their own,
 // so the search box keeps its text and focus while you type.
 function renderCompare() {
   $("compareView").innerHTML = `
     <section class="compare-card">
-      <div class="plan-window" role="group" aria-label="Position">
-        ${["GKP", "DEF", "MID", "FWD"].map((pos) => `
-          <button type="button" data-compare-pos="${pos}" class="${pos === comparePosition ? "active" : ""}"
-            aria-pressed="${pos === comparePosition}">${pos}</button>`).join("")}
+      <div class="plan-window" role="group" aria-label="What to compare">
+        ${Object.entries(COMPARE_MODES).map(([mode, label]) => `
+          <button type="button" data-compare-pos="${mode}" class="${mode === comparePosition ? "active" : ""}"
+            aria-pressed="${mode === comparePosition}">${label}</button>`).join("")}
       </div>
+      ${captainMode() ? `<p class="plan-note">Captain mode: pick 2 or 3 players from any position to see who should wear the armband next gameweek.</p>` : ""}
       <div class="compare-chips" id="compareChips"></div>
       <label class="compare-search">
         <span>Add a player</span>
-        <input id="compareSearch" type="search" placeholder="Search by name or team" autocomplete="off">
+        <input id="compareSearch" type="search" placeholder="${captainMode() ? "Search any player by name or team" : "Search by name or team"}" autocomplete="off">
       </label>
       <div class="compare-results" id="compareResults"></div>
     </section>
+    <section class="compare-card captain-pick-card" id="compareCaptain" hidden></section>
     <section class="compare-card compare-radar-card" id="compareRadar" hidden></section>
     <section class="compare-card compare-table-card" id="compareTable" hidden></section>`;
   renderCompareChips();
@@ -948,7 +952,8 @@ function radarSvg(chosen) {
 
 function renderCompareRadar(chosen) {
   const box = $("compareRadar");
-  box.hidden = chosen.length < 2 || !data.radar_stats || chosen.some((p) => !p.radar);
+  // no radar in captain mode: its 0-100 scale compares a player with his own position only
+  box.hidden = captainMode() || chosen.length < 2 || !data.radar_stats || chosen.some((p) => !p.radar);
   if (box.hidden) return;
   const stats = data.radar_stats;
   const legend = chosen.map((p, i) => {
@@ -990,6 +995,7 @@ function renderCompareRadar(chosen) {
 function renderCompareTable() {
   const box = $("compareTable");
   const chosen = compareIds.map((id) => playersById[id]).filter(Boolean);
+  renderCaptainCard(chosen);
   renderCompareRadar(chosen);
   box.hidden = chosen.length < 2;
   if (box.hidden) return;
@@ -1011,6 +1017,63 @@ function renderCompareTable() {
       </table>
     </div>
     <p class="plan-note">Bold = best of these players. For price and fixtures, lower is better.</p>`;
+}
+
+// ---------- captain card, issue #72 ----------
+// The next gameweek = the earliest gameweek any team still has to play.
+function nextGameweek() {
+  return Math.min(...data.teams.flatMap((t) => t.fixtures.map((f) => f.gw)));
+}
+
+// One radar stat for a player, e.g. "minutes" or "form" (both averages per game over the last 5).
+// null when the player has no radar numbers (too few minutes this season).
+function radarStat(player, stat) {
+  const i = (data.radar_stats || []).indexOf(stat);
+  return player.radar && i >= 0 ? player.radar[0][i] : null;
+}
+
+// Turn players.json players into what captainPicks() in compare.js expects.
+function captainCandidate(p) {
+  return {
+    id: p.player_id,
+    xp: p.xp || [],
+    fixtures: teamsById[p.team_id].fixtures.map((f) => ({ ...f, oppName: teamsById[f.opp]?.team_short ?? "?" })),
+    availability: p.availability ?? 1,
+    minutes: radarStat(p, "minutes"),
+    form: radarStat(p, "form"),
+  };
+}
+
+function renderCaptainCard(chosen) {
+  const box = $("compareCaptain");
+  box.hidden = !captainMode() || chosen.length < 2;
+  if (box.hidden) return;
+  const gw = nextGameweek();
+  const picks = captainPicks(chosen.map(captainCandidate), gw);
+  const rows = picks.map((pick) => {
+    const p = playersById[pick.id];
+    const team = teamsById[p.team_id];
+    const badge = pick.role
+      ? `<span class="captain-role ${pick.role === "V" ? "vice" : ""}" aria-label="${pick.role === "C" ? "Captain" : "Vice-captain"}">${pick.role}</span>`
+      : `<span class="captain-role none" aria-hidden="true"></span>`;
+    const form = pick.form == null ? "" : ` · Form ${pick.form.toFixed(1)} pts a game (last 5)`;
+    return `
+      <li class="captain-pick ${pick.role ? `role-${pick.role}` : ""}">
+        ${badge}
+        <img src="${photoUrl(p.player_code)}" alt="" onerror="this.style.visibility='hidden'">
+        <div class="captain-who">
+          <strong>${escapeHtml(p.name)}</strong>
+          <span>${team.team_short} · ${p.position}${form}</span>
+          <ul class="captain-reasons">${pick.reasons.map((r) =>
+            `<li class="${r.startsWith("⚠") ? "warn" : ""}">${escapeHtml(r)}</li>`).join("")}</ul>
+        </div>
+        <div class="captain-xpts"><strong>${pick.xpts.toFixed(1)}</strong><span>xPts GW${gw}</span></div>
+      </li>`;
+  }).join("");
+  box.innerHTML = `
+    <h2>Who to captain in GW${gw}</h2>
+    <p class="plan-note">Ranked by expected points next gameweek (both games in a double gameweek). The captain scores double; the vice takes over if the captain doesn't play.</p>
+    <ol class="captain-list">${rows}</ol>`;
 }
 
 function renderCompareChips() {
@@ -1038,7 +1101,7 @@ function renderCompareResults() {
   }
   const query = $("compareSearch").value.trim().toLowerCase();
   const matches = data.players
-    .filter((p) => p.position === comparePosition && !compareIds.includes(p.player_id))
+    .filter((p) => (captainMode() || p.position === comparePosition) && !compareIds.includes(p.player_id))
     .filter((p) => {
       const team = teamsById[p.team_id];
       return !query || p.name.toLowerCase().includes(query) ||
@@ -1052,7 +1115,7 @@ function renderCompareResults() {
         <button type="button" class="player-row" data-compare-add="${p.player_id}"
           aria-label="Add ${escapeHtml(p.name)}, ${escapeHtml(team.team_name)}, £${p.price.toFixed(1)}m">
           <img src="${shirtUrl(team.team_code)}" alt="">
-          <span class="who"><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(team.team_name)}</span></span>
+          <span class="who"><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(team.team_name)}${captainMode() ? ` · ${p.position}` : ""}</span></span>
           <span class="price">£${p.price.toFixed(1)}m</span>
           <span class="badge ${scoreTier(p)}">${scoreText(p)}</span>
         </button>`;
@@ -1378,7 +1441,7 @@ function setupEvents() {
     if (pos) {
       if (pos.dataset.comparePos === comparePosition) return;
       comparePosition = pos.dataset.comparePos;
-      compareIds = []; // only players of the same position can be compared
+      compareIds = []; // a position tab only compares one position; captain mode starts fresh too
       renderCompare();
     } else if (add && compareIds.length < COMPARE_MAX) {
       compareIds.push(Number(add.dataset.compareAdd));

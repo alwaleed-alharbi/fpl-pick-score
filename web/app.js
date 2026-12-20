@@ -234,19 +234,17 @@ function setVice(id) {
   viceId = viceId === id ? null : id;
 }
 
-// a simple captain score: Pick Score, nudged by how easy the next game is
-function captainScore(player) {
-  const fixture = teamsById[player.team_id].fixtures[0];
-  const ease = fixture ? { 1: 1.2, 2: 1.1, 3: 1.0, 4: 0.9, 5: 0.8 }[fixture.diff] : 1;
-  const home = fixture && fixture.home ? 1.05 : 1;
-  return (player.pick_score ?? 0) * ease * home * (player.availability ?? 1);
-}
-
+// Captain and vice-captain for my starting 11, issue #74. Same rule as the Compare page's
+// Captain mode (#72): expected points for the next gameweek, via captainPicks() in compare.js.
+// Returns up to 2 picks, captain first: { role: "C" | "V", xpts, reasons, player }.
 function suggestedCaptains() {
   const starters = visibleSlots().rows.flat()
     .map((s) => playersById[squad[s.id]])
-    .filter((p) => p && p.pick_score != null);
-  return starters.sort((a, b) => captainScore(b) - captainScore(a)).slice(0, 2);
+    .filter(Boolean);
+  if (!starters.length) return [];
+  return captainPicks(starters.map(captainCandidate), nextGameweek())
+    .filter((pick) => pick.role)
+    .map((pick) => ({ ...pick, player: playersById[pick.id] }));
 }
 
 function scoreTier(player) {
@@ -374,18 +372,29 @@ function render() {
   renderSwapBar();
 }
 
+// The "Best captain" tile above the pitch: C and V with xPts and the same reasons as Compare (#74)
 function captainCardHtml() {
-  const [first, second] = suggestedCaptains();
-  if (!first) {
+  const picks = suggestedCaptains();
+  if (!picks.length) {
     return `<div class="stat"><div class="label">Best captain</div><div class="value small">Pick starters first</div></div>`;
   }
-  const fixture = nextFixture(teamsById[first.team_id]);
-  const backup = second ? `<div class="sub">Vice: ${escapeHtml(second.name)}</div>` : "";
+  const rows = picks.map((pick) => {
+    // the xPts number is shown next to the name, so the "Highest xPts ..." reason would repeat it
+    const reasons = pick.reasons.filter((r) => !r.includes("xPts"));
+    return `
+      <div class="captain-line">
+        <span class="captain-role ${pick.role === "V" ? "vice" : ""}" aria-label="${pick.role === "C" ? "Captain" : "Vice-captain"}">${pick.role}</span>
+        <div class="captain-who">
+          <strong>${escapeHtml(pick.player.name)}</strong> <span class="sub">${pick.xpts.toFixed(1)} xPts</span>
+          <ul class="captain-reasons">${reasons.map((r) =>
+            `<li class="${r.startsWith("⚠") ? "warn" : ""}">${escapeHtml(r)}</li>`).join("")}</ul>
+        </div>
+      </div>`;
+  }).join("");
   return `
     <div class="stat captain-card">
-      <div class="label">Best captain</div>
-      <div class="value small">${escapeHtml(first.name)}${fixture ? ` <span class="sub">${fixture.text}</span>` : ""}</div>
-      ${backup}
+      <div class="label">Best captain · GW${nextGameweek()}</div>
+      ${rows}
       <button class="swap tiny" data-apply-captain="1">Use suggestion</button>
     </div>`;
 }
@@ -1496,7 +1505,7 @@ function setupEvents() {
   });
   statsElement.addEventListener("click", (event) => {
     if (!event.target.closest("[data-apply-captain]")) return;
-    const [first, second] = suggestedCaptains();
+    const [first, second] = suggestedCaptains().map((pick) => pick.player);
     if (first) captainId = first.player_id;
     viceId = second ? second.player_id : null;
     save();

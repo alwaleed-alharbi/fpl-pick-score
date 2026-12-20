@@ -107,3 +107,18 @@ test("captain: on equal xPts the safer player is captain", () => {
   ], 17);
   assert.deepStrictEqual(picks.map((p) => p.id), ["fit", "doubt"]);
 });
+
+// My Team (issue #74) ranks a whole starting 11 with the same rule
+test("captain: in a starting 11 only one captain and one vice are chosen", () => {
+  const eleven = Array.from({ length: 11 }, (_, i) => player(`p${i}`, [i + 1], [home(17)]));
+  const picks = captainPicks(eleven, 17);
+  assert.deepStrictEqual(picks.filter((p) => p.role).map((p) => [p.id, p.role]), [["p10", "C"], ["p9", "V"]]);
+  assert.strictEqual(picks.length, 11);
+});
+
+test("captain: in a starting 11 with blanks, only players with a game can be captain or vice", () => {
+  const eleven = Array.from({ length: 11 }, (_, i) => player(`p${i}`, [9], [home(18)])); // all blank in GW17
+  eleven[3] = player("plays", [2.5], [home(17)]);
+  const roles = captainPicks(eleven, 17).filter((p) => p.role);
+  assert.deepStrictEqual(roles.map((p) => [p.id, p.role]), [["plays", "C"]]);
+});

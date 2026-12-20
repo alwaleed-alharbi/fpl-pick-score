@@ -372,18 +372,29 @@ function render() {
   renderSwapBar();
 }
 
+// The "Best captain" tile above the pitch: C and V with xPts and the same reasons as Compare (#74)
 function captainCardHtml() {
-  const [first, second] = suggestedCaptains().map((pick) => pick.player);
-  if (!first) {
+  const picks = suggestedCaptains();
+  if (!picks.length) {
     return `<div class="stat"><div class="label">Best captain</div><div class="value small">Pick starters first</div></div>`;
   }
-  const fixture = nextFixture(teamsById[first.team_id]);
-  const backup = second ? `<div class="sub">Vice: ${escapeHtml(second.name)}</div>` : "";
+  const rows = picks.map((pick) => {
+    // the xPts number is shown next to the name, so the "Highest xPts ..." reason would repeat it
+    const reasons = pick.reasons.filter((r) => !r.includes("xPts"));
+    return `
+      <div class="captain-line">
+        <span class="captain-role ${pick.role === "V" ? "vice" : ""}" aria-label="${pick.role === "C" ? "Captain" : "Vice-captain"}">${pick.role}</span>
+        <div class="captain-who">
+          <strong>${escapeHtml(pick.player.name)}</strong> <span class="sub">${pick.xpts.toFixed(1)} xPts</span>
+          <ul class="captain-reasons">${reasons.map((r) =>
+            `<li class="${r.startsWith("⚠") ? "warn" : ""}">${escapeHtml(r)}</li>`).join("")}</ul>
+        </div>
+      </div>`;
+  }).join("");
   return `
     <div class="stat captain-card">
-      <div class="label">Best captain</div>
-      <div class="value small">${escapeHtml(first.name)}${fixture ? ` <span class="sub">${fixture.text}</span>` : ""}</div>
-      ${backup}
+      <div class="label">Best captain · GW${nextGameweek()}</div>
+      ${rows}
       <button class="swap tiny" data-apply-captain="1">Use suggestion</button>
     </div>`;
 }

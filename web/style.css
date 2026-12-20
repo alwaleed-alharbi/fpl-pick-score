@@ -162,6 +162,13 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 .stat .sub { font-size: 0.75rem; font-weight: 600; color: var(--muted); }
 .captain-card { border-color: #d7e6a0; background: linear-gradient(180deg, #fbfdf0, #fff); }
 .captain-card .swap.tiny { margin-top: 8px; }
+/* issue #74: the tile is 2 columns wide so the reasons fit; badges and chips are shared with the Compare page */
+.captain-card { grid-column: span 2; }
+.captain-line { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; }
+.captain-card .captain-role { width: 24px; height: 24px; font-size: 0.75rem; flex: none; }
+.captain-card .captain-who strong { display: inline; font-size: 0.95rem; }
+.captain-card .captain-reasons { margin-top: 3px; }
+.captain-card .captain-reasons li { font-size: 0.72rem; padding: 1px 7px; background: #eef2ec; }
 .captain-buttons { display: flex; gap: 8px; }
 .captain-buttons .secondary { margin-top: 12px; }
 

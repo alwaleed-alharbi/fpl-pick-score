@@ -62,6 +62,15 @@ def test_gameweek_result_scores_real_points_and_the_pool_average():
     assert result == {"xpts": 13, "ppg": 6, "form": 2, "hindsight": 13, "average": 7}
 
 
+def test_summary_adds_up_points_best_picks_and_points_lost():
+    results = [{"gw": 6, "xpts": 13, "ppg": 6, "form": 2, "hindsight": 13, "average": 7},
+               {"gw": 7, "xpts": 4, "ppg": 10, "form": 10, "hindsight": 10, "average": 5}]
+    table = captain.summarize(results)
+    assert table["xpts"] == {"total": 17, "per_gw": 8.5, "best_picks": 1, "lost": 6}
+    assert table["form"] == {"total": 12, "per_gw": 6.0, "best_picks": 1, "lost": 11}
+    assert table["hindsight"]["lost"] == 0 and table["hindsight"]["best_picks"] == 2
+
+
 def test_hindsight_is_never_beaten():
     rows = [player(i, ppg=i % 7 + 3, predicted=i % 5, form=i % 4, actual=(i * 7) % 11, gw=6 + i % 3)
             for i in range(1, 60)]

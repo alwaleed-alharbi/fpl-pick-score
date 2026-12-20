@@ -13,6 +13,7 @@ Run with:  python src/backtest/captain.py   (after replay.py)
 """
 
 import csv
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -77,3 +78,54 @@ def run_backtest(rows):
         if pool:
             results.append({"gw": gw, **gameweek_result(pool)})
     return results
+
+
+def summarize(results):
+    """The table for each rule: total, average per gameweek, best picks and points lost.
+
+    "best picks" = weeks where the rule's captain scored as much as the best in the pool.
+    "lost" = how many captain points the rule missed compared with perfect hindsight.
+    """
+    weeks = len(results)
+    hindsight = sum(week["hindsight"] for week in results)
+    table = {}
+    for rule in [*RULES, "average", "hindsight"]:
+        total = sum(week[rule] for week in results)
+        table[rule] = {
+            "total": round(total, 1),
+            "per_gw": round(total / weeks, 2) if weeks else 0.0,
+            "best_picks": sum(1 for week in results if week[rule] >= week["hindsight"]),
+            "lost": round(hindsight - total, 1),
+        }
+    return table
+
+
+NAMES = {"xpts": "xPts (our model)", "ppg": "Points per game", "form": "Form (last 4 GWs)",
+         "average": "Average pick", "hindsight": "Perfect hindsight"}
+OUT_PATH = ROOT / "data" / "processed" / "captain_backtest.json"
+
+
+def main():
+    rows = load_rows()
+    results = run_backtest(rows)
+    table = summarize(results)
+    weeks = len(results)
+
+    print(f"Captain backtest: GW{results[0]['gw']}-GW{results[-1]['gw']} ({weeks} gameweeks), "
+          f"pool = top {POOL_SIZE} by points per game, {MIN_MINUTES}+ minutes\n")
+    print("Who each rule captained:")
+    for gw in [week["gw"] for week in results]:
+        pool = captain_pool([r for r in rows if r["gw"] == gw])
+        picks = {rule: pick_captain(pool, rule) for rule in [*RULES, "hindsight"]}
+        print(f"  GW{gw:<3}" + "  ".join(f"{rule}: {p['name']} {p['actual']:.0f}" for rule, p in picks.items()))
+
+    print(f"\n{'Rule':<20}{'Total':>7}{'Per GW':>8}{'Best picks':>12}{'Lost':>7}")
+    for rule, row in table.items():
+        print(f"{NAMES[rule]:<20}{row['total']:>7}{row['per_gw']:>8}{row['best_picks']:>8} / {weeks:<2}{row['lost']:>7}")
+
+    OUT_PATH.write_text(json.dumps({"weeks": results, "table": table}, indent=2), encoding="utf-8")
+    print(f"\nSaved -> {OUT_PATH.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()

@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from backtest import captain  # noqa: E402
+from backtest import captain, captain_chart  # noqa: E402
 
 
 def player(pid, ppg, predicted=0.0, form=0.0, actual=0, minutes_before=900, gw=6):
@@ -69,6 +69,18 @@ def test_summary_adds_up_points_best_picks_and_points_lost():
     assert table["xpts"] == {"total": 17, "per_gw": 8.5, "best_picks": 1, "lost": 6}
     assert table["form"] == {"total": 12, "per_gw": 6.0, "best_picks": 1, "lost": 11}
     assert table["hindsight"]["lost"] == 0 and table["hindsight"]["best_picks"] == 2
+
+
+# ---------- the chart ----------
+def test_chart_lines_add_up_week_by_week():
+    results = [{"gw": 6, "xpts": 6}, {"gw": 7, "xpts": 13}, {"gw": 8, "xpts": 0}]
+    assert captain_chart.cumulative(results, "xpts") == [6, 19, 19]
+
+
+def test_line_names_never_overlap_and_keep_their_order():
+    placed = captain_chart.spread_labels([100, 104, 300, 102], gap=16)
+    assert sorted(placed) == [100, 116, 132, 300]
+    assert placed[0] < placed[3] < placed[1]  # 100 < 102 < 104 stays in that order
 
 
 def test_hindsight_is_never_beaten():

@@ -36,7 +36,7 @@ function gameweekXpts(xp, fixtures, gw) {
   return fixtures.reduce((sum, f, i) => (f.gw === gw ? sum + (xp[i] ?? 0) : sum), 0);
 }
 
-const ROTATION_MINUTES = 60; // under this many minutes a game (last 5 games) = may be benched
+const ROTATION_MINUTES = 60; // under this many minutes a game (average of last 5) = may be benched
 
 // Rank 2-3 players from any position for next gameweek's captaincy.
 // Each candidate: { id, xp, fixtures: [{ gw, home, diff, oppName }], availability, minutes, form }.
@@ -50,7 +50,7 @@ function captainPicks(candidates, gw) {
       return { ...p, games: games.length, gameList: games, xpts: gameweekXpts(p.xp, p.fixtures, gw) };
     })
     // most xPts first; on a tie the safer player (more likely to play, more minutes) goes first
-    .sort((a, b) => b.xpts - a.xpts || b.availability - a.availability || b.minutes - a.minutes);
+    .sort((a, b) => b.xpts - a.xpts || b.availability - a.availability || (b.minutes ?? 0) - (a.minutes ?? 0));
 
   const roles = ["C", "V"];
   return ranked.map((p) => {
@@ -72,7 +72,7 @@ function captainReasons(p, role) {
   }
   if (p.availability === 0) reasons.push("⚠ Not expected to play");
   else if (p.availability < 1) reasons.push(`⚠ ${Math.round(p.availability * 100)}% chance to play`);
-  if (p.minutes < ROTATION_MINUTES) reasons.push(`⚠ Rotation risk: ${Math.round(p.minutes)} min a game lately`);
+  if (p.minutes != null && p.minutes < ROTATION_MINUTES) reasons.push(`⚠ Rotation risk: ${Math.round(p.minutes)} min a game lately`);
   return reasons;
 }
 

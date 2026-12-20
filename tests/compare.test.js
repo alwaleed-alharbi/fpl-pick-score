@@ -95,6 +95,11 @@ test("captain: chance of playing and low minutes show as warnings", () => {
   assert.ok(p.reasons.includes("⚠ Rotation risk: 42 min a game lately"));
 });
 
+test("captain: unknown minutes give no rotation warning", () => {
+  const [p] = captainPicks([player("new", [5.0], [home(17)], { minutes: null })], 17);
+  assert.ok(!p.reasons.some((r) => r.includes("Rotation")));
+});
+
 test("captain: on equal xPts the safer player is captain", () => {
   const picks = captainPicks([
     player("doubt", [6.0], [home(17)], { availability: 0.5 }),

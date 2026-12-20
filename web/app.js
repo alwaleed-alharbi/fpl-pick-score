@@ -879,6 +879,7 @@ function renderCompare() {
       </label>
       <div class="compare-results" id="compareResults"></div>
     </section>
+    <section class="compare-card captain-pick-card" id="compareCaptain" hidden></section>
     <section class="compare-card compare-radar-card" id="compareRadar" hidden></section>
     <section class="compare-card compare-table-card" id="compareTable" hidden></section>`;
   renderCompareChips();
@@ -994,6 +995,7 @@ function renderCompareRadar(chosen) {
 function renderCompareTable() {
   const box = $("compareTable");
   const chosen = compareIds.map((id) => playersById[id]).filter(Boolean);
+  renderCaptainCard(chosen);
   renderCompareRadar(chosen);
   box.hidden = chosen.length < 2;
   if (box.hidden) return;
@@ -1015,6 +1017,63 @@ function renderCompareTable() {
       </table>
     </div>
     <p class="plan-note">Bold = best of these players. For price and fixtures, lower is better.</p>`;
+}
+
+// ---------- captain card, issue #72 ----------
+// The next gameweek = the earliest gameweek any team still has to play.
+function nextGameweek() {
+  return Math.min(...data.teams.flatMap((t) => t.fixtures.map((f) => f.gw)));
+}
+
+// One radar stat for a player, e.g. "minutes" or "form" (both averages per game over the last 5).
+// null when the player has no radar numbers (too few minutes this season).
+function radarStat(player, stat) {
+  const i = (data.radar_stats || []).indexOf(stat);
+  return player.radar && i >= 0 ? player.radar[0][i] : null;
+}
+
+// Turn players.json players into what captainPicks() in compare.js expects.
+function captainCandidate(p) {
+  return {
+    id: p.player_id,
+    xp: p.xp || [],
+    fixtures: teamsById[p.team_id].fixtures.map((f) => ({ ...f, oppName: teamsById[f.opp]?.team_short ?? "?" })),
+    availability: p.availability ?? 1,
+    minutes: radarStat(p, "minutes"),
+    form: radarStat(p, "form"),
+  };
+}
+
+function renderCaptainCard(chosen) {
+  const box = $("compareCaptain");
+  box.hidden = !captainMode() || chosen.length < 2;
+  if (box.hidden) return;
+  const gw = nextGameweek();
+  const picks = captainPicks(chosen.map(captainCandidate), gw);
+  const rows = picks.map((pick) => {
+    const p = playersById[pick.id];
+    const team = teamsById[p.team_id];
+    const badge = pick.role
+      ? `<span class="captain-role ${pick.role === "V" ? "vice" : ""}" aria-label="${pick.role === "C" ? "Captain" : "Vice-captain"}">${pick.role}</span>`
+      : `<span class="captain-role none" aria-hidden="true"></span>`;
+    const form = pick.form == null ? "" : ` · Form ${pick.form.toFixed(1)} pts a game (last 5)`;
+    return `
+      <li class="captain-pick ${pick.role ? `role-${pick.role}` : ""}">
+        ${badge}
+        <img src="${photoUrl(p.player_code)}" alt="" onerror="this.style.visibility='hidden'">
+        <div class="captain-who">
+          <strong>${escapeHtml(p.name)}</strong>
+          <span>${team.team_short} · ${p.position}${form}</span>
+          <ul class="captain-reasons">${pick.reasons.map((r) =>
+            `<li class="${r.startsWith("⚠") ? "warn" : ""}">${escapeHtml(r)}</li>`).join("")}</ul>
+        </div>
+        <div class="captain-xpts"><strong>${pick.xpts.toFixed(1)}</strong><span>xPts GW${gw}</span></div>
+      </li>`;
+  }).join("");
+  box.innerHTML = `
+    <h2>Who to captain in GW${gw}</h2>
+    <p class="plan-note">Ranked by expected points next gameweek (both games in a double gameweek). The captain scores double; the vice takes over if the captain doesn't play.</p>
+    <ol class="captain-list">${rows}</ol>`;
 }
 
 function renderCompareChips() {

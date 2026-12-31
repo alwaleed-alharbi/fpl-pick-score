@@ -123,11 +123,66 @@ def load_rival(team_id):
     }
 
 
+# What FPL counts in a game, and who did it. FPL does not say in which minute.
+GAME_EVENTS = (
+    "goals_scored", "assists", "own_goals", "penalties_saved", "penalties_missed",
+    "yellow_cards", "red_cards", "saves", "bonus", "bps",
+)
+
+
+def game_row(game):
+    counts = {stat["identifier"]: stat for stat in game["stats"]}
+
+    def who(name, side):
+        rows = counts.get(name, {}).get(side, [])
+        return [{"player_id": row["element"], "count": row["value"]} for row in rows]
+
+    return {
+        "id": game["id"],
+        "kickoff": game["kickoff_time"],
+        "started": bool(game["started"]),
+        "finished": game["finished_provisional"],  # the game is over
+        "confirmed": game["finished"],  # FPL has checked the points and added the bonus
+        "minutes": game["minutes"],
+        "home": {"team_id": game["team_h"], "score": game["team_h_score"]},
+        "away": {"team_id": game["team_a"], "score": game["team_a_score"]},
+        "events": {name: {"home": who(name, "h"), "away": who(name, "a")} for name in GAME_EVENTS},
+    }
+
+
+def player_rows(player):
+    """One row for each game this player has played in: [{player_id, game_id, minutes, started, points}]."""
+    rows = []
+    for game in player["explain"]:
+        minutes = sum(stat["value"] for stat in game["stats"] if stat["identifier"] == "minutes")
+        if any(stat["value"] for stat in game["stats"]):
+            points = sum(stat["points"] for stat in game["stats"])
+            rows.append({
+                "player_id": player["id"], "game_id": game["fixture"], "minutes": minutes, "points": points,
+            })
+    # FPL counts starts for the whole gameweek. With 2 games and 1 start we can't know which one: None.
+    starts = player["stats"]["starts"]
+    started = False if starts == 0 else True if starts >= len(rows) else None
+    return [{**row, "started": started} for row in rows]
+
+
+def load_live(gameweek):
+    """All games of a gameweek with the score and who did what, and every player who has played so far."""
+    live = fpl_get(f"event/{gameweek}/live/")
+    games = fpl_get(f"fixtures/?event={gameweek}")
+    return {
+        "gameweek": gameweek,
+        "games": [game_row(game) for game in games],
+        "players": [row for player in live["elements"] for row in player_rows(player)],
+    }
+
+
 # The questions the page can ask: /api/<name>/<id>. Each one has a function and a name for the error message.
 QUESTIONS = {
     "team": (load_team, "Team"),
     "league": (load_league, "League"),
     "rival": (load_rival, "Team"),
+    "live": (load_live, "Gameweek"),
 }
 
 
@@ -148,7 +203,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        match = re.fullmatch(r"/api/(team|league|rival)/(\d{1,9})", self.path.split("?")[0])
+        match = re.fullmatch(r"/api/(team|league|rival|live)/(\d{1,9})", self.path.split("?")[0])
         if not match:
             return super().do_GET()
         load, label = QUESTIONS[match.group(1)]

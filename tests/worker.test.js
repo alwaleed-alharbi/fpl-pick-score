@@ -85,3 +85,42 @@ test("worker: clear messages when something is not found", async () => {
   assert.deepStrictEqual(await askWorker({}, "secrets/7"), { status: 404, body: { error: "Not found" } });
   assert.deepStrictEqual(await askWorker({}, "league/5"), { status: 502, body: { error: "FPL answered 503" } });
 });
+
+// The same pretend gameweek as in tests/test_server.py
+const minutes = (value, points) => ({ identifier: "minutes", value, points });
+const LIVE = {
+  "fixtures/?event=19": [{
+    id: 100, kickoff_time: "2027-01-01T20:00:00Z", started: true, finished: false, finished_provisional: false,
+    minutes: 60, team_h: 1, team_a: 2, team_h_score: 1, team_a_score: 0,
+    stats: [{ identifier: "goals_scored", h: [{ element: 5, value: 1 }], a: [] }],
+  }],
+  "event/19/live/": {
+    elements: [
+      { id: 5, stats: { starts: 1 }, explain: [{ fixture: 100, stats: [minutes(60, 2), { identifier: "goals_scored", value: 1, points: 4 }] }] },
+      { id: 6, stats: { starts: 0 }, explain: [{ fixture: 100, stats: [minutes(10, 1)] }] },
+      { id: 8, stats: { starts: 1 }, explain: [{ fixture: 100, stats: [minutes(60, 2)] }, { fixture: 102, stats: [minutes(20, 1)] }] },
+      { id: 9, stats: { starts: 0 }, explain: [{ fixture: 100, stats: [minutes(0, 0)] }] },
+    ],
+  },
+};
+
+test("worker: live games come with the score and who did what", async () => {
+  const { status, body } = await askWorker(LIVE, "live/19");
+  const [game] = body.games;
+  assert.strictEqual(status, 200);
+  assert.deepStrictEqual([game.started, game.finished, game.minutes, game.home.score, game.away.score], [true, false, 60, 1, 0]);
+  assert.deepStrictEqual(game.events.goals_scored, { home: [{ player_id: 5, count: 1 }], away: [] });
+  assert.deepStrictEqual(game.events.red_cards, { home: [], away: [] });
+});
+
+test("worker: live players have points for each game", async () => {
+  const { body } = await askWorker(LIVE, "live/19");
+  assert.deepStrictEqual(
+    body.players.map((p) => [p.player_id, p.game_id, p.minutes, p.points, p.started]),
+    [[5, 100, 60, 6, true], [6, 100, 10, 1, false], [8, 100, 60, 2, null], [8, 102, 20, 1, null]],
+  );
+});
+
+test("worker: a gameweek that does not exist gives a clear message", async () => {
+  assert.deepStrictEqual(await askWorker({}, "live/39", 404), { status: 404, body: { error: "Gameweek not found" } });
+});

@@ -12,7 +12,7 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 2. **Transform:** clean it into SQL tables (DuckDB locally, Databricks later)
 3. **Score:** calculate a Pick Score weighted differently for GKP, DEF, MID and FWD
 4. **News:** collect press conferences, injury updates and leaks from open sources and label how reliable each one is
-5. **Display:** a website with your team on a pitch, player cards, a Compare page, a Fixtures page, transfer planner, a 5-gameweek "Plan ahead" view, league ranks and a News page
+5. **Display:** a website with your team on a pitch, player cards, a Compare page, a Fixtures page, transfer planner, a 5-gameweek "Plan ahead" view, league tables with your rivals' teams, and a News page
 
 ## Project structure
 | Folder | Purpose |
@@ -405,6 +405,22 @@ xPts is a prediction. The planner uses today's prices for buying and selling, do
 
 The rules are in `web/plan.js` (tested in `tests/plan.test.js`).
 
+## How rivals' teams work (issue #84)
+
+On the **Leagues** page, click a league to see its table, then click a manager to see their team. You only need your public Team ID, never a login.
+
+- **League table:** rank, movement, team, manager, gameweek points and total points. Your row is highlighted.
+- **Rival's team:** their players on a pitch with captain, vice-captain and bench, plus their points and the chip they played that gameweek.
+- **You against them:** the points gap, both captains, and the players only they have, only you have, and both of you have. Players you do not have are marked on the pitch.
+
+**Limits**
+- FPL shows a team only after the gameweek's deadline, so you see the last gameweek that started, not the next one.
+- Only the first 50 managers of a league are loaded, so we do not send FPL too many requests. If you are not in the first 50, your rank is shown above the table.
+- Classic leagues only. Head-to-head leagues are listed but cannot be opened yet.
+- The page and the online helper keep answers for about 5 minutes, so points can be a few minutes old during live games. Player points under each shirt come from the daily refresh.
+
+The comparison rules are in `web/rival.js` (tested in `tests/rival.test.js`). The data comes through the helper: `src/server/serve.py` on your computer, `worker/team-api.js` on Cloudflare.
+
 ## How the Price Changes page works
 
 FPL's real price algorithm is secret, so this page is a **prediction**, not a fact. `src/prices/build_prices.py` reads the official FPL data (net transfers this gameweek, ownership, price) and ranks players by net transfers as a share of all managers. Strong one-sided pressure is labelled **Likely**; a weaker signal is **Unverified**. Players owned by under 0.5% of managers or unavailable are skipped. It runs in the daily refresh and can be run alone with `python src/prices/build_prices.py`.
@@ -441,7 +457,7 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ Milestone 1: repo setup and raw FPL API ingestion
 - ✅ Milestone 2: cleaned DuckDB tables
 - ✅ Milestone 3: position-aware Pick Score, with automated tests
-- ✅ Website: team on a pitch, player cards, compare and swap, captain picks, transfer planner (expected-points xPts model, 1/3/5-game window), FPL team import and league ranks
+- ✅ Website: team on a pitch, player cards, compare and swap, captain picks, transfer planner (expected-points xPts model, 1/3/5-game window), FPL team import, league tables and rivals' teams
 - ✅ Pick Score v2: form, fixtures, creativity and defence
 - ✅ Daily auto-refresh with GitHub Actions
 - ✅ Your team name replaces "My Team" after import, and your team is remembered in the browser (with a "Forget my team" button)

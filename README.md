@@ -426,8 +426,9 @@ The comparison rules are in `web/rival.js` (tested in `tests/rival.test.js`). Th
 The **Live** page shows every game of a gameweek with the score and the scorers. Click a game to open it.
 
 - **Scoreboard:** score, minute and scorers, in the colours of both clubs.
-- **What happened:** goals, own goals, assists, penalties, cards and saves for both teams.
-- **Lineups:** the 11 starters by position, who went off and when, and who came on. Every player has his FPL points.
+- **Match stats:** possession, shots, shots on target and corners.
+- **What happened:** goals, cards and missed penalties with their minute, then assists and saves.
+- **Lineups:** the real formation, who came on for whom and when, and the bench. Every player has his FPL points. Before kickoff the lineups show when the clubs announce them, about an hour before the game.
 - **Bonus points so far:** FPL adds the bonus after the game. Before that we work it out from the bonus score (BPS): the best 3 players get 3, 2 and 1, and equal players get the same.
 - **Best player:** the highest bonus score in the game. This is not the official Man of the Match.
 - **My points:** with an imported team you see your points so far, and your players are marked in every game.
@@ -435,12 +436,14 @@ The **Live** page shows every game of a gameweek with the score and the scorers.
 The page updates by itself every minute while a game is on, waits for the next kickoff, and stops when no game is left. It does not ask for data while the tab is hidden. If an update fails, the page keeps the last data and says what time it is from.
 
 **Limits**
-- FPL does not say in which minute a goal or card happened, and has no possession, shots or formations.
-- Lineups show when the game starts, not before.
+- Minutes, match stats and formations come from ESPN. This data is free but not official, so it can change or stop any day. The page then hides these parts, says so, and shows the lineups from FPL by position.
+- FPL decides the score, assists and points. FPL gives more assists than ESPN, for example for winning a penalty.
+- ESPN and FPL write names differently ("Bruno Fernandes" and "B.Fernandes"). The page matches them. A player it can't match shows without points.
+- The exact position of the ball is not in any free data.
 - Automatic substitutions and the change to the vice-captain are counted when FPL makes them, after the gameweek.
 - In old gameweeks, players who have changed club since then are missing from the lineup.
 
-The rules are in `web/live.js` (tested in `tests/live.test.js`). The data comes through the helper: `/api/live/<gameweek>`.
+The rules are in `web/live.js` and `web/espn.js` (tested in `tests/live.test.js` and `tests/espn.test.js`). FPL's data comes through the helper: `/api/live/<gameweek>`. The page asks ESPN directly, so the helper does not need it.
 
 ## How the Price Changes page works
 

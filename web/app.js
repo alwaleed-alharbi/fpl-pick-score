@@ -1477,7 +1477,7 @@ async function defaultLiveGameweek() {
   return first - Date.now() < 2 * 24 * 60 * 60 * 1000 ? last + 1 : last;
 }
 
-// Show a live page and keep it up to date. getPage() returns { html, games }.
+// Show a live page and keep it up to date. getPage() returns { html, games, wantLineups }.
 // nextRefresh() in web/live.js says when to ask again: every minute during a game, else at the next kickoff.
 let liveTimer = null;
 let liveHtml = "";
@@ -1498,13 +1498,13 @@ async function loadIntoLive(getPage, isUpdate = false) {
   };
   if (!view.innerHTML) view.innerHTML = `<div class="notice" role="status">Loading the games...</div>`;
   try {
-    const { html, games } = await getPage();
+    const { html, games, wantLineups } = await getPage();
     if (location.hash !== here) return; // you left the page meanwhile
     if (!isUpdate || html !== liveHtml) view.innerHTML = html;
     $("liveOld")?.remove(); // the data is new again
     liveHtml = html;
     liveUpdatedAt = new Date();
-    updateIn(nextRefresh(games, Date.now()));
+    updateIn(nextRefresh(games, Date.now(), wantLineups));
   } catch (error) {
     if (location.hash !== here) return;
     if (isUpdate) {
@@ -1585,7 +1585,17 @@ function liveGameHtml(game) {
 }
 
 // Who scored for one team. An own goal is listed under the team that got the goal.
-function scorersHtml(game, side) {
+// With ESPN's minutes when they have the same goals as FPL: "Stach 58', 77'"
+function scorersHtml(game, side, extras) {
+  const goals = extras && espnGoals(extras.events, side, game[side].score);
+  if (goals) {
+    const scorers = new Map();
+    for (const goal of goals) {
+      const name = `${escapeHtml(goal.player.name)}${goal.kind === "own_goal" ? " (own goal)" : ""}`;
+      scorers.set(name, [...(scorers.get(name) || []), `${goal.minute}${goal.kind === "penalty" ? " (pen)" : ""}`]);
+    }
+    return `<ul class="live-scorers ${side}">${[...scorers].map(([name, minutes]) => `<li>${name} <span>${escapeHtml(minutes.join(", "))}</span></li>`).join("")}</ul>`;
+  }
   const other = side === "home" ? "away" : "home";
   const list = (rows, note) => rows.map((row) =>
     `<li>${escapeHtml(playersById[row.player_id]?.name ?? "Unknown player")}${note}${row.count > 1 ? ` ×${row.count}` : ""}</li>`).join("");
@@ -1593,13 +1603,46 @@ function scorersHtml(game, side) {
 }
 
 // ---------- one live game (issue #86) ----------
+// Ask ESPN and remember the answer for a short time. It must answer fast, or we go on without it.
+const ESPN_WAIT = 5000;
+const espnAnswers = new Map(); // address -> { time, answer }
+
+async function askEspn(path, memory) {
+  const known = espnAnswers.get(path);
+  if (known && Date.now() - known.time < memory) return known.answer;
+  const response = await fetch(`${ESPN}/${path}`, { signal: AbortSignal.timeout(ESPN_WAIT) });
+  if (!response.ok) throw new Error(`ESPN answered ${response.status}`);
+  const answer = await response.json();
+  espnAnswers.set(path, { time: Date.now(), answer });
+  return answer;
+}
+
+// Minutes, match stats and lineups of a game: { events, stats, lineups }, or null when ESPN does not have them
+async function matchExtras(game, live) {
+  try {
+    const short = (side) => teamsById[game[side].team_id].team_short;
+    const day = game.kickoff.slice(0, 10).replaceAll("-", "");
+    const id = espnGameId(await askEspn(`scoreboard?dates=${day}`, HELPER_MEMORY), short("home"), short("away"));
+    if (!id) return null;
+    const summary = await askEspn(`summary?event=${id}`, gameState(game) === "over" ? HELPER_MEMORY : LIVE_MEMORY);
+    // look for names in the whole club: before kickoff, and for players who stay on the bench, FPL has no minutes
+    const playersOf = (side) => data.players.filter((player) => player.team_id === game[side].team_id);
+    const lineups = { home: espnLineup(summary, "home", playersOf("home")), away: espnLineup(summary, "away", playersOf("away")) };
+    const extras = { events: espnEvents(summary, playersOf), stats: espnStats(summary), lineups };
+    return extras.events.length || extras.stats.length || lineups.home || lineups.away ? extras : null;
+  } catch (error) {
+    return null; // the page also works without ESPN
+  }
+}
+
 function renderLiveGame(gameweek, gameId) {
   return loadIntoLive(async () => {
     const [live, mine] = await Promise.all([askLive(gameweek), myTeamIn(gameweek)]);
     const game = live.games.find((g) => g.id === gameId);
     if (!game) throw new Error("This game is not in this gameweek.");
+    const extras = lineupsMayBeOut(game, Date.now()) ? await matchExtras(game, live) : null;
     const back = `<a class="back-link" href="#/live/${gameweek}">‹ All games of GW${gameweek}</a>`;
-    return { html: back + gamePageHtml(game, live, mine), games: [game] };
+    return { html: back + gamePageHtml(game, live, mine, extras), games: [game], wantLineups: true };
   });
 }
 
@@ -1607,28 +1650,35 @@ const playerName = (id) => escapeHtml(playersById[id]?.name ?? "Unknown player")
 
 let lastGameShown = null; // the entrance animation plays once for each game, not on every update
 
-function gamePageHtml(game, live, mine) {
+function gamePageHtml(game, live, mine, extras) {
   const isNew = lastGameShown !== game.id;
   lastGameShown = game.id;
-  const scoreboard = scoreboardHtml(game, isNew);
+  const scoreboard = scoreboardHtml(game, isNew, extras);
   if (gameState(game) === "soon") {
-    return `${scoreboard}<div class="notice">The lineups and events show here when the game starts.</div>`;
+    if (!extras?.lineups.home && !extras?.lineups.away) {
+      return `${scoreboard}<div class="notice">The lineups show here when the clubs announce them, about an hour before kickoff. Everything else starts with the game.</div>`;
+    }
+    const lineup = (side) => (extras.lineups[side] ? lineupHtml(game, side, extras.lineups[side], mine) : "");
+    return `${scoreboard}<div class="game-lineups">${lineup("home")}${lineup("away")}</div>
+      <p class="league-note">${mine ? `<span class="only-key"></span> Your player. ` : ""}Lineups come from ESPN.</p>`;
   }
-  const lineups = gameLineups(game, live.players, (id) => playersById[id]?.team_id, positionOfPlayer);
   const bonus = gameBonus(game);
+  const fromFpl = gameLineups(game, live.players, (id) => playersById[id]?.team_id, positionOfPlayer);
+  const lineup = (side) => lineupHtml(game, side, extras?.lineups[side] ?? fplLineup(game, fromFpl[side]), mine, pointsIn(game, live, bonus));
   return `
     ${scoreboard}
     <div class="match-stars">${bestPlayerHtml(game, live, bonus)}${bonusHtml(game, bonus)}</div>
-    ${gameEventsHtml(game)}
+    ${matchStatsHtml(game, extras)}
+    ${gameEventsHtml(game, extras)}
     <div class="game-lineups">
-      ${lineupHtml(game, "home", lineups.home, bonus, mine)}
-      ${lineupHtml(game, "away", lineups.away, bonus, mine)}
+      ${lineup("home")}
+      ${lineup("away")}
     </div>
-    <p class="league-note">${mine ? `<span class="only-key"></span> Your player. ` : ""}Points include the bonus${bonus.confirmed ? "" : " so far, which can still change"}. Players stand in their FPL position.</p>`;
+    <p class="league-note">${mine ? `<span class="only-key"></span> Your player. ` : ""}Points include the bonus${bonus.confirmed ? "" : " so far, which can still change"}. ${extras?.lineups.home && extras.lineups.away ? "Formations and substitution minutes come from ESPN." : "Players stand in their FPL position."}</p>`;
 }
 
 // The dark scoreboard at the top: each half glows in the colour of its club
-function scoreboardHtml(game, isNew) {
+function scoreboardHtml(game, isNew, extras) {
   const state = gameState(game);
   const kickoff = game.kickoff && new Date(game.kickoff);
   const day = kickoff ? kickoff.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "No date yet";
@@ -1649,7 +1699,7 @@ function scoreboardHtml(game, isNew) {
       ${crest("home")}${crest("away")}
       <p class="board-day">${day}${state === "soon" || !time ? "" : ` · ${time}`}</p>
       <div class="board-main">${club("home")}<div class="board-middle">${middle}${status}</div>${club("away")}</div>
-      ${state === "soon" ? "" : `<div class="board-scorers">${scorersHtml(game, "home")}${scorersHtml(game, "away")}</div>`}
+      ${state === "soon" ? "" : `<div class="board-scorers">${scorersHtml(game, "home", extras)}${scorersHtml(game, "away", extras)}</div>`}
     </section>`;
 }
 
@@ -1700,7 +1750,49 @@ const EVENT_LINES = [
 ];
 const CARD_NAMES = { red_cards: "Red card", yellow_cards: "Yellow card" };
 
-function gameEventsHtml(game) {
+// Possession and shots: a bar for each, split between the two clubs
+function matchStatsHtml(game, extras) {
+  if (!extras?.stats.length) return "";
+  const line = ({ label, unit, home, away }) => {
+    const share = home + away ? (100 * home) / (home + away) : 50;
+    const value = (number) => `<strong>${Math.round(number)}${unit}</strong>`;
+    return `
+      <div class="stat-line">${value(home)}<h3>${label}</h3>${value(away)}
+        <div class="stat-bar" aria-hidden="true"><i style="width:${share}%"></i><i></i></div></div>`;
+  };
+  const club = (side) => {
+    const team = teamsById[game[side].team_id];
+    return `<span><img src="${badgeUrl(team.team_code)}" alt="">${escapeHtml(team.team_name)}</span>`;
+  };
+  return `
+    <section class="match-stats" style="${gameColors(game)}">
+      <div class="stat-clubs">${club("home")}<h2>Match stats</h2>${club("away")}</div>
+      ${extras.stats.map(line).join("")}
+    </section>`;
+}
+
+// Goals and cards in order, with the minute in the middle
+const MOMENTS = {
+  goal: ["⚽", ""], penalty: ["⚽", "Penalty"], own_goal: ["⚽", "Own goal"], penalty_missed: ["✕", "Penalty missed"],
+  yellow_card: [`<i class="card-mark yellow_cards" role="img" aria-label="Yellow card"></i>`, ""],
+  red_card: [`<i class="card-mark red_cards" role="img" aria-label="Red card"></i>`, ""],
+};
+
+function timelineHtml(events) {
+  const moment = ({ kind, minute, side, player, assist }) => {
+    const [mark, label] = MOMENTS[kind];
+    const note = assist ? `Assist: ${escapeHtml(assist.name)}` : label;
+    const info = player.id ? `data-info="${player.id}"` : `class="unknown"`;
+    const card = `<ul class="${side}"><li ${info}>${player.id ? facePhoto(player.id) : ""}<div><b>${escapeHtml(player.name)}</b>${note ? `<small>${note}</small>` : ""}</div><span class="moment">${mark}</span></li></ul>`;
+    return `<div class="fact-line minute-line ${kind}">${side === "home" ? card : "<ul></ul>"}<h3>${escapeHtml(minute)}</h3>${side === "away" ? card : "<ul></ul>"}</div>`;
+  };
+  return events.map(moment).join("");
+}
+
+// With ESPN: a timeline, then FPL's assists and saves. Without ESPN: only FPL's lines, without minutes.
+const TIMELINE_HAS = ["goals_scored", "own_goals", "penalties_missed", "red_cards"];
+
+function gameEventsHtml(game, extras) {
   const people = (types, side) => types.flatMap((type) => game.events[type][side].map((row) => {
     const card = CARD_NAMES[type] ? `<i class="card-mark ${type}" role="img" aria-label="${CARD_NAMES[type]}"></i>` : "";
     const count = type === "saves" || row.count > 1 ? `<em>${type === "saves" ? row.count : `×${row.count}`}</em>` : "";
@@ -1708,44 +1800,68 @@ function gameEventsHtml(game) {
   })).join("");
   const lines = EVENT_LINES
     .filter(([, types]) => types.some((type) => allRows(game, type).length))
+    .filter(([, types]) => !extras?.events.length || !TIMELINE_HAS.includes(types[0]))
     .map(([label, types]) => `
       <div class="fact-line"><ul class="home">${people(types, "home")}</ul><h3>${label}</h3><ul class="away">${people(types, "away")}</ul></div>`);
   return `
     <section class="match-facts" style="${gameColors(game)}">
       <h2>What happened</h2>
-      ${lines.join("") || `<p class="league-note">Nothing yet.</p>`}
+      ${timelineHtml(extras?.events ?? []) + lines.join("") || `<p class="league-note">Nothing yet.</p>`}
+      <p class="source-note">${extras
+        ? "Minutes and match stats come from ESPN. The score, the Assists line and all points come from FPL, which gives more assists than ESPN."
+        : "ESPN is not answering for this game, so there are no minutes or match stats. Everything here comes from FPL."}</p>
     </section>`;
 }
 
-function lineupHtml(game, side, lineup, bonus, mine) {
+// The points of a player in this game, with the bonus so far. null when FPL has nothing for him.
+function pointsIn(game, live, bonus) {
+  const rows = new Map(live.players.filter((row) => row.game_id === game.id).map((row) => [row.player_id, row.points]));
+  return (id) => (rows.has(id) ? rows.get(id) + (bonus.confirmed ? 0 : bonus.points.get(id) ?? 0) : null);
+}
+
+// FPL's lineup in the same shape as ESPN's (see espnLineup), for when ESPN has none.
+// FPL knows how long somebody played, but not who replaced whom.
+function fplLineup(game, lineup) {
+  const person = (row) => ({ id: row.player_id, name: playersById[row.player_id].name, off: null, on: null, replaced: null });
+  // He started and has fewer minutes than the game. During a game the two clocks can differ a little.
+  const wentOff = (row) => row.minutes < game.minutes - (gameState(game) === "live" ? 3 : 0);
+  return {
+    formation: null,
+    rows: ["GKP", "DEF", "MID", "FWD"].map((line) =>
+      lineup[line].map((row) => ({ ...person(row), off: wentOff(row) ? `${row.minutes}'` : null }))),
+    subs: lineup.subs.map((row) => ({ ...person(row), played: `${row.minutes} min` })),
+    bench: [],
+  };
+}
+
+// One team: the pitch, who came on and who is on the bench. pointsOf is only there when the game has started.
+function lineupHtml(game, side, lineup, mine, pointsOf) {
   const team = teamsById[game[side].team_id];
-  const starters = ["GKP", "DEF", "MID", "FWD"].map((line) => lineup[line]);
-  const myPick = (id) => mine?.picks.find((pick) => pick.player_id === id);
-  const points = (row) => row.points + (bonus.confirmed ? 0 : bonus.points.get(row.player_id) ?? 0);
-  const spot = (row) => {
-    const pick = myPick(row.player_id);
-    // He started and has fewer minutes than the game. During a game the two clocks can differ a little.
-    const wentOff = row.minutes < game.minutes - (gameState(game) === "live" ? 3 : 0);
+  const myPick = (id) => (id ? mine?.picks.find((pick) => pick.player_id === id) : null);
+  const info = (id) => (id ? `data-info="${id}"` : "");
+  const points = (id) => (pointsOf ? `${pointsOf(id) ?? "–"} pts` : "");
+  const spot = ({ id, name, off }) => {
+    const pick = myPick(id);
     return `
-      <div class="spot ${pick ? "only-theirs" : ""}" data-info="${row.player_id}">
+      <div class="spot ${pick ? "only-theirs" : ""}" ${info(id)}>
         ${pick?.captain ? `<span class="armband">C</span>` : pick?.vice ? `<span class="armband vice">V</span>` : ""}
-        ${wentOff ? `<span class="went-off" title="Went off after ${row.minutes} minutes">↓${row.minutes}'</span>` : ""}
+        ${off ? `<span class="went-off" title="Went off after ${escapeHtml(off)}">↓${escapeHtml(off)}</span>` : ""}
         <img class="shirt" src="${shirtUrl(team.team_code)}" alt="">
-        <div class="name">${playerName(row.player_id)}</div>
-        <div class="info">${points(row)} pts</div>
+        <div class="name">${escapeHtml(name)}</div>
+        ${pointsOf ? `<div class="info">${points(id)}</div>` : ""}
       </div>`;
   };
-  const sub = (row) => `
-    <li class="${myPick(row.player_id) ? "mine" : ""}" data-info="${row.player_id}"><span class="came-on">↑</span><b>${playerName(row.player_id)}</b>
-      <small>${row.minutes} min</small><strong>${points(row)} pts</strong></li>`;
-  const missing = starters.flat().length < 11;
+  const sub = ({ id, name, on, replaced, played }) => `
+    <li class="${myPick(id) ? "mine" : ""}" ${info(id)}><span class="came-on">↑${escapeHtml(on ?? "")}</span><b>${escapeHtml(name)}</b>
+      <small>${replaced ? `for ${escapeHtml(replaced)}` : played ?? ""}</small><strong>${points(id)}</strong></li>`;
+  const bench = ({ id, name }) => `<span class="${myPick(id) ? "mine" : ""}" ${info(id)}>${escapeHtml(name)}</span>`;
   return `
     <section class="game-lineup">
-      <h2><img src="${badgeUrl(team.team_code)}" alt="">${escapeHtml(team.team_name)}</h2>
-      <div class="pitch">${starters.map((line) => `<div class="row">${line.map(spot).join("")}</div>`).join("")}</div>
-      ${missing ? `<p class="league-note">Some players are missing here, for example because they have changed club since.</p>` : ""}
-      <h3>Came on</h3>
-      <ul class="game-subs">${lineup.subs.map(sub).join("") || "<li>Nobody yet</li>"}</ul>
+      <h2><img src="${badgeUrl(team.team_code)}" alt="">${escapeHtml(team.team_name)}${lineup.formation ? `<em>${escapeHtml(lineup.formation)}</em>` : ""}</h2>
+      <div class="pitch">${lineup.rows.map((line) => `<div class="row">${line.map(spot).join("")}</div>`).join("")}</div>
+      ${lineup.rows.flat().length < 11 ? `<p class="league-note">Some players are missing here, for example because they have changed club since.</p>` : ""}
+      ${pointsOf ? `<h3>Came on</h3><ul class="game-subs">${lineup.subs.map(sub).join("") || "<li>Nobody yet</li>"}</ul>` : ""}
+      ${lineup.bench.length ? `<h3>${pointsOf ? "Stayed on the bench" : "On the bench"}</h3><div class="game-bench">${lineup.bench.map(bench).join("")}</div>` : ""}
     </section>`;
 }
 

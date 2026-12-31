@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const {
-  gameState, nextRefresh, gameBonus, livePoints, teamLivePoints, bestPlayers, gameLineups,
+  gameState, nextRefresh, lineupsMayBeOut, gameBonus, livePoints, teamLivePoints, bestPlayers, gameLineups,
 } = require("../web/live.js");
 
 const NAMES = ["goals_scored", "assists", "own_goals", "penalties_saved", "penalties_missed",
@@ -31,6 +31,17 @@ test("live: the page asks every minute during a game and waits for the next kick
   assert.strictEqual(nextRefresh([over, makeGame({ started: true })], kickoff), MINUTE);
   assert.strictEqual(nextRefresh([over, makeGame()], kickoff - 2 * HOUR), 2 * HOUR);
   assert.strictEqual(nextRefresh([makeGame()], kickoff + 5 * MINUTE), MINUTE); // a few minutes late
+});
+
+test("live: a game page also comes back for the lineups before kickoff", () => {
+  const wait = (before) => nextRefresh([makeGame()], kickoff - before, true);
+  assert.strictEqual(wait(5 * HOUR), 3.5 * HOUR); // 90 minutes before kickoff
+  assert.strictEqual(wait(60 * MINUTE), 5 * MINUTE);
+  assert.strictEqual(wait(2 * MINUTE), 2 * MINUTE);
+  assert.strictEqual(lineupsMayBeOut(makeGame(), kickoff - 2 * HOUR), false);
+  assert.strictEqual(lineupsMayBeOut(makeGame(), kickoff - HOUR), true);
+  assert.strictEqual(lineupsMayBeOut(makeGame({ kickoff: null }), kickoff), false);
+  assert.strictEqual(lineupsMayBeOut(makeGame({ started: true }), kickoff), true);
 });
 
 test("live: the page stops asking when no game is left", () => {

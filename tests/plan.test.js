@@ -1,7 +1,7 @@
 // Tests for the "Plan ahead" rules (web/plan.js). Run with: node --test tests/*.test.js
 const test = require("node:test");
 const assert = require("node:assert");
-const { transferCosts, applyTransfers, squadsByWeek } = require("../web/plan.js");
+const { transferCosts, applyTransfers, squadsByWeek, bestEleven, evaluatePlan } = require("../web/plan.js");
 
 const column = (rows, name) => rows.map((row) => row[name]);
 
@@ -95,4 +95,69 @@ test("plan: a week that breaks a rule is left out, and the next weeks still work
   assert.match(weeks[0].reason, /can't replace/);
   assert.deepStrictEqual(weeks[0].squad, mySquad);
   assert.deepStrictEqual(weeks[1], { squad: [1, 2, 3, 5], reason: null });
+});
+
+// ---------- the best 11 ----------
+// A full squad: ids 1-2 keepers, 11-15 defenders, 21-25 midfielders, 31-33 forwards, all from different clubs.
+const fullSquad = [1, 2, 11, 12, 13, 14, 15, 21, 22, 23, 24, 25, 31, 32, 33];
+const lineOf = (id) => (id < 10 ? "GKP" : id < 20 ? "DEF" : id < 30 ? "MID" : "FWD");
+const squadPlayers = Object.fromEntries([...fullSquad, 26].map((id) => [id, player(`P${id}`, lineOf(id), id, 5)]));
+// everyone is expected to score 2, except the players given here
+const points = (special) => (id) => special[id] ?? 2;
+
+test("plan: the best 11 is a legal team with one goalkeeper, the better one", () => {
+  const best = bestEleven(fullSquad, squadPlayers, points({ 2: 5 }));
+  assert.strictEqual(best.eleven.length, 11);
+  assert.ok(best.eleven.includes(2) && !best.eleven.includes(1));
+  assert.strictEqual(best.xpts, 25); // 5 + 10 x 2
+});
+
+test("plan: the formation follows the best players", () => {
+  const strongMid = { 21: 6, 22: 6, 23: 6, 24: 6, 25: 6 };
+  assert.match(bestEleven(fullSquad, squadPlayers, points(strongMid)).formation, /^\d-5-\d$/);
+  const strongAttack = { 31: 9, 32: 9, 33: 9, 21: 6, 22: 6, 23: 6, 24: 6 };
+  assert.strictEqual(bestEleven(fullSquad, squadPlayers, points(strongAttack)).formation, "3-4-3");
+});
+
+test("plan: at least 3 defenders and 1 forward play, even when they are weak", () => {
+  const weak = { 11: 0, 12: 0, 13: 0, 14: 0, 15: 0, 31: 0, 32: 0, 33: 0 };
+  const best = bestEleven(fullSquad, squadPlayers, points(weak));
+  const count = (line) => best.eleven.filter((id) => lineOf(id) === line).length;
+  assert.ok(count("DEF") >= 3 && count("FWD") >= 1);
+});
+
+test("plan: a squad that can't fill 11 legal places has no best 11", () => {
+  assert.strictEqual(bestEleven([1, 11, 21], squadPlayers, points({})), null);
+});
+
+// ---------- the whole plan ----------
+const basePlan = {
+  squad: fullSquad, startFree: 1, gameweeks: [19, 20], playersById: squadPlayers, budget: 100,
+  xptsOf: (id, gw) => (id === 26 ? (gw === 19 ? 3 : 8) : 2), // player 26 is great in GW20
+};
+
+test("plan: the total adds up both weeks", () => {
+  const plan = evaluatePlan({ ...basePlan, weeks: [[], []] });
+  assert.deepStrictEqual(plan.weeks.map((week) => week.net), [22, 22]);
+  assert.strictEqual(plan.total, 44);
+});
+
+test("plan: a new player counts from the week he comes in", () => {
+  const early = evaluatePlan({ ...basePlan, weeks: [[{ out: 25, in: 26 }], []] });
+  const late = evaluatePlan({ ...basePlan, weeks: [[], [{ out: 25, in: 26 }]] });
+  assert.deepStrictEqual(early.weeks.map((week) => week.net), [23, 28]);
+  assert.deepStrictEqual(late.weeks.map((week) => week.net), [22, 28]);
+});
+
+test("plan: extra transfers are taken off that week's points", () => {
+  const plan = evaluatePlan({ ...basePlan, startFree: 0, weeks: [[{ out: 25, in: 26 }], []] });
+  assert.strictEqual(plan.weeks[0].cost, 4);
+  assert.strictEqual(plan.weeks[0].net, 19); // 23 - 4
+});
+
+test("plan: a refused transfer costs nothing and does not use a free transfer", () => {
+  const plan = evaluatePlan({ ...basePlan, weeks: [[{ out: 11, in: 26 }], []] });
+  assert.match(plan.weeks[0].reason, /can't replace/);
+  assert.strictEqual(plan.weeks[0].cost, 0);
+  assert.strictEqual(plan.weeks[1].free, 2);
 });

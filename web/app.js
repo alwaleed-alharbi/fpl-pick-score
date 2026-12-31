@@ -1477,18 +1477,36 @@ async function defaultLiveGameweek() {
   return first - Date.now() < 2 * 24 * 60 * 60 * 1000 ? last + 1 : last;
 }
 
-// Show what getHtml() returns, or a clear message with a "Try again" button
-async function loadIntoLive(getHtml) {
+// Show a live page and keep it up to date. getPage() returns { html, games }.
+// nextRefresh() in web/live.js says when to ask again: every minute during a game, else at the next kickoff.
+let liveTimer = null;
+let liveHtml = "";
+const LONGEST_WAIT = 24 * 60 * 60 * 1000; // look again at least once a day (browsers can't wait for very long)
+
+async function loadIntoLive(getPage, isUpdate = false) {
   const view = $("liveView");
   const here = location.hash;
+  clearTimeout(liveTimer);
+  const updateIn = (wait) => {
+    if (wait === null) return;
+    liveTimer = setTimeout(() => {
+      if (location.hash !== here) return; // you are on another page now
+      if (document.hidden) return updateIn(LIVE_REFRESH); // nobody is looking, so don't ask FPL
+      loadIntoLive(getPage, true);
+    }, Math.min(wait, LONGEST_WAIT));
+  };
   if (!view.innerHTML) view.innerHTML = `<div class="notice" role="status">Loading the games...</div>`;
   try {
-    const html = await getHtml();
-    if (location.hash === here) view.innerHTML = html; // unless you left the page meanwhile
+    const { html, games } = await getPage();
+    if (location.hash !== here) return; // you left the page meanwhile
+    if (!isUpdate || html !== liveHtml) view.innerHTML = html;
+    liveHtml = html;
+    updateIn(nextRefresh(games, Date.now()));
   } catch (error) {
     if (location.hash !== here) return;
+    if (isUpdate) return updateIn(LIVE_REFRESH); // keep what is on the page and try again in a minute
     view.innerHTML = `<div class="notice" role="alert">${escapeHtml(error.message)} <button type="button" class="ghost" id="liveRetry">Try again</button></div>`;
-    $("liveRetry").addEventListener("click", () => loadIntoLive(getHtml));
+    $("liveRetry").addEventListener("click", () => loadIntoLive(getPage));
   }
 }
 
@@ -1496,7 +1514,7 @@ function renderLive(gameweek) {
   return loadIntoLive(async () => {
     const shown = gameweek || (await defaultLiveGameweek());
     const [live, mine] = await Promise.all([askLive(shown), myTeamIn(shown)]);
-    return liveGamesHtml(live, mine);
+    return { html: liveGamesHtml(live, mine), games: live.games };
   });
 }
 
@@ -1572,7 +1590,8 @@ function renderLiveGame(gameweek, gameId) {
     const [live, mine] = await Promise.all([askLive(gameweek), myTeamIn(gameweek)]);
     const game = live.games.find((g) => g.id === gameId);
     if (!game) throw new Error("This game is not in this gameweek.");
-    return `<a class="back-link" href="#/live/${gameweek}">‹ All games of GW${gameweek}</a>${gamePageHtml(game, live, mine)}`;
+    const back = `<a class="back-link" href="#/live/${gameweek}">‹ All games of GW${gameweek}</a>`;
+    return { html: back + gamePageHtml(game, live, mine), games: [game] };
   });
 }
 

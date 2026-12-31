@@ -24,15 +24,6 @@ function nextRefresh(games, now) {
   return waits.length ? Math.max(LIVE_REFRESH, Math.min(...waits)) : null;
 }
 
-// What happened in a game, most important first: [{ type, side, player_id, count }].
-// side is the player's own team ("home" or "away"), so an own goal gives the other team a goal.
-const LIVE_EVENTS = ["goals_scored", "own_goals", "assists", "penalties_missed", "penalties_saved", "red_cards", "yellow_cards"];
-
-function gameEvents(game) {
-  return LIVE_EVENTS.flatMap((type) =>
-    ["home", "away"].flatMap((side) => game.events[type][side].map((row) => ({ type, side, ...row }))));
-}
-
 // Bonus points of a game: { confirmed, points: Map(player_id -> 1, 2 or 3) }.
 // FPL adds the real bonus after the game. Before that we work it out from the bonus score (BPS):
 // the best 3 players get 3, 2 and 1. Players with the same BPS get the same bonus and use up the places
@@ -108,5 +99,5 @@ function gameLineups(game, players, teamOf, positionOf) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { gameState, nextRefresh, gameEvents, gameBonus, livePoints, pickMultiplier, teamLivePoints, bestPlayers, gameLineups };
+  module.exports = { gameState, nextRefresh, gameBonus, livePoints, pickMultiplier, teamLivePoints, bestPlayers, gameLineups };
 }

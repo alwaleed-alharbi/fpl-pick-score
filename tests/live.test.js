@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const {
-  gameState, nextRefresh, gameEvents, gameBonus, livePoints, teamLivePoints, bestPlayers, gameLineups,
+  gameState, nextRefresh, gameBonus, livePoints, teamLivePoints, bestPlayers, gameLineups,
 } = require("../web/live.js");
 
 const NAMES = ["goals_scored", "assists", "own_goals", "penalties_saved", "penalties_missed",
@@ -38,15 +38,6 @@ test("live: the page stops asking when no game is left", () => {
   assert.strictEqual(nextRefresh([makeGame()], kickoff + 4 * HOUR), null); // probably postponed
   assert.strictEqual(nextRefresh([makeGame({ kickoff: null })], kickoff), null); // no date yet
   assert.strictEqual(nextRefresh([], kickoff), null);
-});
-
-test("live: events are listed with goals first and the player's own side", () => {
-  const game = makeGame({ home: { yellow_cards: [[4, 1]], own_goals: [[5, 1]] }, away: { goals_scored: [[7, 2]] } });
-  assert.deepStrictEqual(gameEvents(game), [
-    { type: "goals_scored", side: "away", player_id: 7, count: 2 },
-    { type: "own_goals", side: "home", player_id: 5, count: 1 },
-    { type: "yellow_cards", side: "home", player_id: 4, count: 1 },
-  ]);
 });
 
 test("live: bonus so far goes to the 3 best bonus scores", () => {

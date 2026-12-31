@@ -1,7 +1,9 @@
 // Tests for web/live.js. Run with: node --test tests/*.test.js
 const test = require("node:test");
 const assert = require("node:assert");
-const { gameState, nextRefresh, gameEvents, gameBonus, livePoints, teamLivePoints } = require("../web/live.js");
+const {
+  gameState, nextRefresh, gameEvents, gameBonus, livePoints, teamLivePoints, bestPlayers, gameLineups,
+} = require("../web/live.js");
 
 const NAMES = ["goals_scored", "assists", "own_goals", "penalties_saved", "penalties_missed",
   "yellow_cards", "red_cards", "saves", "bonus", "bps"];
@@ -84,4 +86,28 @@ test("live: my points count the captain twice and leave out the bench, unless a 
   assert.strictEqual(teamLivePoints({ picks, chip: null }, totals), 12);
   assert.strictEqual(teamLivePoints({ picks, chip: "3xc" }, totals), 17);
   assert.strictEqual(teamLivePoints({ picks, chip: "bboost" }, totals), 19);
+});
+
+test("live: the best player has the highest bonus score, and equal players share it", () => {
+  const best = (home, away) => bestPlayers(makeGame({ home: { bps: home }, away: { bps: away } })).map((p) => p.player_id);
+  assert.deepStrictEqual(best([[1, 30], [2, 12]], [[3, 41]]), [3]);
+  assert.deepStrictEqual(best([[1, 41]], [[3, 41]]), [1, 3]);
+  assert.deepStrictEqual(best([], []), []); // the game has not started
+});
+
+test("live: lineups have the starters by position and the players who came on", () => {
+  const game = makeGame({ id: 1, started: true, home: {}, away: {} });
+  Object.assign(game, { home: { team_id: 10, score: 0 }, away: { team_id: 20, score: 0 } });
+  const played = (player_id, minutes, started, game_id = 1) => ({ player_id, game_id, minutes, points: 1, started });
+  const players = [
+    played(1, 90, true), played(2, 70, true), played(3, 5, false), played(4, 20, false),
+    played(5, 90, null), played(6, 90, true, 2), played(7, 90, true),
+  ];
+  const teamOf = (id) => (id === 7 ? 20 : 10);
+  const positionOf = (id) => ({ 1: "GKP", 2: "MID", 5: "DEF", 7: "FWD" })[id];
+  const { home, away } = gameLineups(game, players, teamOf, positionOf);
+  const ids = (list) => list.map((p) => p.player_id);
+  assert.deepStrictEqual([ids(home.GKP), ids(home.DEF), ids(home.MID), ids(home.FWD)], [[1], [5], [2], []]);
+  assert.deepStrictEqual(ids(home.subs), [4, 3]); // most minutes first
+  assert.deepStrictEqual(ids(away.FWD), [7]);
 });

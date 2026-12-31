@@ -82,6 +82,31 @@ function teamLivePoints(team, totals) {
     (sum, pick) => sum + (totals.get(pick.player_id)?.points ?? 0) * pickMultiplier(pick, team.chip), 0);
 }
 
+// The best player of a game so far: everyone with the highest bonus score (BPS), usually one player.
+// This is FPL's score, not the official Player of the Match award.
+function bestPlayers(game) {
+  const scores = [...game.events.bps.home, ...game.events.bps.away].filter((row) => row.count > 0);
+  const best = Math.max(...scores.map((row) => row.count));
+  return scores.filter((row) => row.count === best);
+}
+
+// Who played for both teams: { home, away }, each { GKP, DEF, MID, FWD, subs }, lists of player rows.
+// subs came on during the game, most minutes first. teamOf and positionOf take a player id.
+function gameLineups(game, players, teamOf, positionOf) {
+  const lineup = (teamId) => {
+    const team = { GKP: [], DEF: [], MID: [], FWD: [], subs: [] };
+    for (const row of players) {
+      if (row.game_id !== game.id || teamOf(row.player_id) !== teamId) continue;
+      // started is null when FPL can't tell (2 games in one gameweek): then long minutes mean he started
+      const started = row.started ?? row.minutes >= 60;
+      (started ? team[positionOf(row.player_id)] : team.subs)?.push(row);
+    }
+    team.subs.sort((a, b) => b.minutes - a.minutes);
+    return team;
+  };
+  return { home: lineup(game.home.team_id), away: lineup(game.away.team_id) };
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { gameState, nextRefresh, gameEvents, gameBonus, livePoints, pickMultiplier, teamLivePoints };
+  module.exports = { gameState, nextRefresh, gameEvents, gameBonus, livePoints, pickMultiplier, teamLivePoints, bestPlayers, gameLineups };
 }

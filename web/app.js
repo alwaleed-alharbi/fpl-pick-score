@@ -873,6 +873,12 @@ function showPage() {
 let ticker = null; // the content of ticker.json, loaded the first time the page opens
 let tickerKind = "diff"; // "diff" (overall), "att" (attack) or "def" (defence)
 let tickerCount = 8; // how many gameweeks to show
+const TICKER_KINDS = {
+  diff: { label: "Overall", note: "FPL's own difficulty rating for each game." },
+  att: { label: "Attack", note: "How hard it is to score. Green is good for your midfielders and forwards." },
+  def: { label: "Defence", note: "How hard it is to keep a clean sheet. Green is good for your goalkeeper and defenders." },
+};
+const TICKER_COUNTS = [5, 8];
 const LEVEL_NAMES = ["", "Very easy", "Easy", "Medium", "Hard", "Very hard"];
 
 async function renderFixtures() {
@@ -892,8 +898,19 @@ async function renderFixtures() {
     view.innerHTML = `<div class="notice">No gameweeks left this season.</div>`;
     return;
   }
+  const button = (name, value, active, label) =>
+    `<button type="button" data-ticker-${name}="${value}" class="${active ? "active" : ""}" aria-pressed="${active}">${label}</button>`;
   view.innerHTML = `
     <section class="ticker-card">
+      <div class="ticker-controls">
+        <div class="plan-window" role="group" aria-label="Difficulty">
+          ${Object.entries(TICKER_KINDS).map(([kind, { label }]) => button("kind", kind, kind === tickerKind, label)).join("")}
+        </div>
+        <div class="plan-window" role="group" aria-label="Gameweeks to show">
+          ${TICKER_COUNTS.map((count) => button("count", count, count === tickerCount, `Next ${count}`)).join("")}
+        </div>
+      </div>
+      <p class="plan-note">${TICKER_KINDS[tickerKind].note}</p>
       <div class="ticker-legend">
         ${[1, 2, 3, 4, 5].map((level) => `<span><i class="level-${level}"></i>${LEVEL_NAMES[level]}</span>`).join("")}
       </div>
@@ -1491,6 +1508,16 @@ function setupEvents() {
     else if (info) return openPlayerInfo(Number(info.dataset.info), null);
     else return;
     renderPrices();
+  });
+  $("fixturesView").addEventListener("click", (event) => {
+    const kind = event.target.closest("[data-ticker-kind]");
+    const count = event.target.closest("[data-ticker-count]");
+    if (kind) tickerKind = kind.dataset.tickerKind;
+    else if (count) tickerCount = Number(count.dataset.tickerCount);
+    else return;
+    renderFixtures();
+    const pressed = kind ? `[data-ticker-kind="${tickerKind}"]` : `[data-ticker-count="${tickerCount}"]`;
+    $("fixturesView").querySelector(pressed).focus(); // keep keyboard focus
   });
   $("compareView").addEventListener("click", (event) => {
     const pos = event.target.closest("[data-compare-pos]");

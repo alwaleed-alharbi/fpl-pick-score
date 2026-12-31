@@ -697,6 +697,7 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 
 /* ---------- fixtures page: the ticker grid (issue #78) ---------- */
 .ticker-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow-2); padding: 16px; }
+.ticker-controls { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; }
 .ticker-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 12px; font-size: 0.78rem; font-weight: 600; color: var(--muted); }
 .ticker-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .ticker-legend i { width: 14px; height: 14px; border-radius: 4px; }

@@ -2,6 +2,7 @@
 const BUDGET = 100;
 const SAVE_KEY = "fpl-pick-score-squad-v2";
 const IMPORT_KEY = "fpl-pick-score-import-v1";
+const PLAN_KEY = "fpl-pick-score-plan-v1";
 
 // every legal FPL formation: 3-5 defenders, 2-5 midfielders, 1-3 forwards
 const FORMATIONS = {};
@@ -217,6 +218,199 @@ function renderPlanner() {
     ${rows || `<div class="none">Your squad looks strong. No swap is clearly better right now.</div>`}`;
 }
 
+// ---------- plan ahead (issue #80) ----------
+// Transfers over the next 5 gameweeks. The rules are in web/plan.js; this part only draws them.
+// It never changes your real squad above: a plan is only an idea you can try.
+const PLAN_WEEKS = 5;
+const MAX_WEEK_TRANSFERS = 5; // enough for a first version, and keeps a week readable
+// transfers are saved per gameweek number, so last week's plan never slides into this week
+let aheadPlan = readJson(PLAN_KEY, { startFree: 1, transfers: {} }); // { startFree, transfers: { 19: [{ out, in }] } }
+let aheadDraft = null; // the transfer you are choosing right now: { gw, out }
+const aheadOpen = new Set(); // gameweeks whose "Squad" list is open
+
+const aheadSquad = () => allSlots().map((s) => squad[s.id]).filter((id) => playersById[id]);
+const planGameweeks = () => Array.from({ length: PLAN_WEEKS }, (_, i) => nextGameweek() + i).filter((gw) => gw <= 38);
+const xptsInGameweek = (id, gw) => gameweekXpts(playersById[id].xp || [], teamsById[playersById[id].team_id].fixtures, gw);
+// £100m like My Team, or what your squad costs today if prices already took it above that
+const planBudget = () => Math.max(BUDGET, squadCost(aheadSquad(), playersById));
+
+function runPlan(transfersByGw) {
+  const gameweeks = planGameweeks();
+  return evaluatePlan({
+    squad: aheadSquad(), weeks: gameweeks.map((gw) => transfersByGw[gw] || []), startFree: aheadPlan.startFree,
+    gameweeks, playersById, budget: planBudget(), xptsOf: xptsInGameweek,
+  });
+}
+
+function savePlan() {
+  localStorage.setItem(PLAN_KEY, JSON.stringify(aheadPlan));
+  renderPlanAhead();
+}
+
+function renderPlanAhead() {
+  const view = $("planAhead");
+  if (aheadSquad().length < 15) {
+    view.innerHTML = `<h2>Plan ahead</h2><div class="none">Fill all 15 spots (or import your team) to plan your next ${PLAN_WEEKS} gameweeks.</div>`;
+    return;
+  }
+  const plan = runPlan(aheadPlan.transfers);
+  const difference = plan.total - runPlan({}).total; // against making no transfers at all
+  const hits = plan.weeks.reduce((sum, week) => sum + week.cost, 0);
+  const squadBefore = (i) => (i ? plan.weeks[i - 1].squad : aheadSquad());
+  const planned = plan.weeks.some((week) => (aheadPlan.transfers[week.gw] || []).length);
+  view.innerHTML = `
+    <h2>Plan ahead</h2>
+    <p class="plan-note">Try transfers for the next ${plan.weeks.length} gameweeks. Your real squad above does not change. Each week counts the <strong>expected points (xPts) of your best 11</strong>, minus 4 points for every extra transfer. The captain's double points are not counted.</p>
+    <div class="ahead-free">
+      <span id="aheadFreeLabel">Free transfers you have now</span>
+      <div class="plan-window" role="group" aria-labelledby="aheadFreeLabel">
+        ${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-ahead-free="${n}" class="${n === aheadPlan.startFree ? "active" : ""}" aria-pressed="${n === aheadPlan.startFree}">${n}</button>`).join("")}
+      </div>
+    </div>
+    <div class="ahead-total" role="status">
+      <div><strong>${plan.total.toFixed(1)}</strong><span>xPts in ${plan.weeks.length} gameweeks${hits ? `, after -${hits} for extra transfers` : ""}</span></div>
+      ${planned ? `<div class="ahead-diff ${difference >= 0.05 ? "up" : difference <= -0.05 ? "down" : ""}">${signed(difference)} compared with no transfers</div>
+      <button type="button" class="ghost" data-ahead-clear="1">Clear plan</button>` : ""}
+    </div>
+    <div class="ahead-weeks">${plan.weeks.map((week, i) => aheadWeekHtml(week, squadBefore(i))).join("")}</div>`;
+  const drafting = plan.weeks.findIndex((week) => aheadDraft && week.gw === aheadDraft.gw);
+  if (drafting >= 0) placeAheadMenus(squadBefore(drafting), aheadPlan.transfers[aheadDraft.gw] || []);
+}
+
+const signed = (value) => `${value >= 0.05 ? "+" : ""}${Math.abs(value) < 0.05 ? "0.0" : value.toFixed(1)}`;
+
+function aheadWeekHtml(week, before) {
+  const transfers = aheadPlan.transfers[week.gw] || [];
+  const nameOf = (id) => (playersById[id] ? `${escapeHtml(playersById[id].name)} <small>${teamsById[playersById[id].team_id].team_short}</small>` : "Unknown player");
+  const rows = transfers.map((t, i) => `
+    <li><span><b class="out">${nameOf(t.out)}</b> → <b>${nameOf(t.in)}</b></span>
+      <button type="button" class="ahead-remove" data-ahead-remove="${i}" data-gw="${week.gw}" aria-label="Remove this transfer">&times;</button></li>`).join("");
+  const drafting = aheadDraft && aheadDraft.gw === week.gw;
+  return `
+    <article class="ahead-week">
+      <header>
+        <h3>GW${week.gw}</h3>
+        <span class="ahead-xpts">${week.xpts.toFixed(1)} xPts${week.cost ? ` <b>-${week.cost}</b>` : ""}</span>
+      </header>
+      <p class="ahead-info">${week.free} free ${week.free === 1 ? "transfer" : "transfers"} · ${week.made} used${week.extra ? ` · ${week.extra} extra` : ""}</p>
+      ${rows ? `<ul class="ahead-transfers">${rows}</ul>` : ""}
+      ${week.reason ? `<p class="ahead-reason">⚠ Not counted: ${escapeHtml(week.reason)}</p>` : ""}
+      ${drafting ? aheadDraftHtml(week.gw, before)
+        : transfers.length < MAX_WEEK_TRANSFERS && !week.reason ? `<button type="button" class="ghost" data-ahead-add="${week.gw}">Add transfer</button>` : ""}
+      <details data-gw="${week.gw}" ${aheadOpen.has(week.gw) ? "open" : ""}>
+        <summary>Squad and best 11${week.formation ? ` (${week.formation})` : ""}</summary>
+        ${aheadSquadHtml(week)}
+      </details>
+    </article>`;
+}
+
+// Two menus: who goes out, then who comes in. They are the app's own dropdown (createMenu), made once
+// and moved into the open week each time the section is redrawn.
+function newAheadMenu(id, label, onChange) {
+  const root = document.createElement("div");
+  root.className = "menu";
+  root.id = id;
+  return { root, menu: createMenu(root, label, onChange) };
+}
+const aheadOutMenu = newAheadMenu("aheadOutMenu", "Player out", () => chooseAheadOut(Number(aheadOutMenu.menu.value) || null));
+const aheadInMenu = newAheadMenu("aheadInMenu", "Player in", () => chooseAheadIn(Number(aheadInMenu.menu.value) || null));
+
+function aheadDraftHtml(gw, before) {
+  if (!before.includes(aheadDraft.out)) aheadDraft.out = null; // an earlier week changed and he is gone
+  return `
+    <div class="ahead-draft">
+      <span class="ahead-label">Player out</span>
+      <div id="aheadOutPlace"></div>
+      ${aheadDraft.out ? `
+      <span class="ahead-label">Player in</span>
+      <div id="aheadInPlace"></div>
+      <p class="ahead-info">Best first, by xPts from GW${gw} to GW${planGameweeks().at(-1)}. Only players you can afford are listed: to buy someone expensive, add a cheaper swap first.</p>` : ""}
+      <button type="button" class="ghost" data-ahead-cancel="1">Cancel</button>
+    </div>`;
+}
+
+// Fill the menus and put them in their places (after the section is drawn).
+function placeAheadMenus(before, transfers) {
+  const { gw, out } = aheadDraft;
+  const weeksLeft = planGameweeks().filter((week) => week >= gw);
+  const value = (id) => weeksLeft.reduce((sum, week) => sum + xptsInGameweek(id, week), 0);
+  const option = (id) => {
+    const p = playersById[id];
+    const team = teamsById[p.team_id];
+    return {
+      value: id, text: p.name, image: shirtUrl(team.team_code), badge: badgeUrl(team.team_code),
+      note: `${p.position} · ${team.team_short}`, price: `£${p.price.toFixed(1)}m`, xpts: `${value(id).toFixed(1)} xPts`,
+    };
+  };
+  const selling = new Set(transfers.map((t) => t.out));
+  const order = ["GKP", "DEF", "MID", "FWD"];
+  const mine = before
+    .filter((id) => !selling.has(id))
+    .sort((a, b) => order.indexOf(playersById[a].position) - order.indexOf(playersById[b].position));
+  aheadOutMenu.menu.setOptions([{ value: "", text: "Choose who goes out" }, ...mine.map(option)], out || "");
+  $("aheadOutPlace").append(aheadOutMenu.root);
+  if (!out) return;
+
+  const allowed = data.players
+    .filter((p) => p.position === playersById[out].position && p.availability > 0)
+    .map((p) => p.player_id)
+    .filter((id) => applyTransfers(before, [...transfers, { out, in: id }], playersById, planBudget()).ok)
+    .sort((a, b) => value(b) - value(a));
+  aheadInMenu.menu.setOptions([
+    { value: "", text: allowed.length ? "Choose who comes in" : "Nobody fits your budget" }, ...allowed.map(option),
+  ]);
+  $("aheadInPlace").append(aheadInMenu.root);
+}
+
+function chooseAheadOut(id) {
+  aheadDraft.out = id;
+  renderPlanAhead();
+  (id ? aheadInMenu : aheadOutMenu).root.querySelector("button").focus();
+}
+
+function chooseAheadIn(id) {
+  if (!id) return;
+  const { gw, out } = aheadDraft;
+  aheadPlan.transfers[gw] = [...(aheadPlan.transfers[gw] || []), { out, in: id }];
+  aheadDraft = null;
+  savePlan();
+  $("planAhead").querySelector(`[data-ahead-add="${gw}"]`)?.focus();
+}
+
+function aheadSquadHtml(week) {
+  const playing = new Set(week.eleven);
+  const list = (ids) => ids.map((id) => `<span class="chip">${escapeHtml(playersById[id].name)} ${xptsInGameweek(id, week.gw).toFixed(1)}</span>`).join("");
+  const lines = ["GKP", "DEF", "MID", "FWD"].map((position) =>
+    `<div><b>${position}</b><div class="fixtures">${list(week.eleven.filter((id) => playersById[id].position === position))}</div></div>`).join("");
+  return `<div class="ahead-squad">${lines}<div><b>Bench</b><div class="fixtures">${list(week.squad.filter((id) => !playing.has(id)))}</div></div></div>`;
+}
+
+// Clicks in the Plan ahead section
+function onAheadClick(event) {
+  const button = event.target.closest("button");
+  if (!button) return;
+  const { aheadFree, aheadAdd, aheadRemove, aheadClear, aheadCancel, gw } = button.dataset;
+  if (aheadFree) {
+    aheadPlan.startFree = Number(aheadFree);
+    savePlan();
+    $("planAhead").querySelector(`[data-ahead-free="${aheadFree}"]`).focus(); // keep keyboard focus
+  } else if (aheadAdd) {
+    aheadDraft = { gw: Number(aheadAdd), out: null };
+    renderPlanAhead();
+    aheadOutMenu.root.querySelector("button").focus();
+  } else if (aheadRemove) {
+    aheadPlan.transfers[gw].splice(Number(aheadRemove), 1);
+    savePlan();
+  } else if (aheadClear) {
+    aheadPlan.transfers = {};
+    aheadDraft = null;
+    savePlan();
+  } else if (aheadCancel) {
+    aheadDraft = null;
+    renderPlanAhead();
+  }
+}
+
 // ---------- captain and vice-captain ----------
 function ensureCaptainsValid() {
   const inSquad = new Set(Object.values(squad));
@@ -369,6 +563,7 @@ function render() {
   benchElement.innerHTML = bench.map(spotHtml).join("");
   renderStats([...rows.flat(), ...bench]);
   renderPlanner();
+  renderPlanAhead();
   renderSwapBar();
 }
 
@@ -535,7 +730,7 @@ function closeDetail() {
 // A normal <select> cannot show images, so this is our own: a button that opens a list.
 // Keyboard: arrows, Home/End, Enter or Space to choose, Escape to close, letters to jump.
 function createMenu(root, label, onChange) {
-  let options = []; // [{ value, text, image }]
+  let options = []; // [{ value, text, image }], and for a player also { badge, note, price, xpts }
   let active = 0; // the highlighted row while the list is open
   root.innerHTML = `
     <button type="button" class="menu-button" role="combobox" aria-haspopup="listbox"
@@ -545,7 +740,11 @@ function createMenu(root, label, onChange) {
   const list = root.querySelector(".menu-list");
 
   const content = (o) =>
-    `${o.image ? `<img src="${o.image}" alt="" onerror="this.style.visibility='hidden'">` : ""}<span>${escapeHtml(o.text)}</span>`;
+    `${o.image ? `<img src="${o.image}" alt="" onerror="this.style.visibility='hidden'">` : ""}${o.note ? playerContent(o) : `<span>${escapeHtml(o.text)}</span>`}`;
+  const playerContent = (o) => `
+    <span class="menu-player"><strong>${escapeHtml(o.text)}</strong>
+      <small><img src="${o.badge}" alt="" onerror="this.style.visibility='hidden'">${o.note}</small></span>
+    <span class="menu-numbers"><strong>${o.price}</strong><small>${o.xpts}</small></span>`;
 
   function highlight(index) {
     active = Math.max(0, Math.min(index, options.length - 1));
@@ -610,9 +809,9 @@ function createMenu(root, label, onChange) {
 
   const menu = {
     value: "",
-    setOptions(newOptions) {
+    setOptions(newOptions, value = newOptions[0].value) {
       options = newOptions;
-      menu.value = options[0].value;
+      menu.value = value;
       list.innerHTML = options
         .map((o, i) => `<div class="menu-option" role="option" id="${root.id}-${i}">${content(o)}</div>`)
         .join("");
@@ -1392,6 +1591,9 @@ function forgetTeam() {
   if (!confirm("Forget your saved team? This clears your squad and imported team from this browser.")) return;
   localStorage.removeItem(IMPORT_KEY);
   localStorage.removeItem(SAVE_KEY);
+  localStorage.removeItem(PLAN_KEY);
+  aheadPlan = { startFree: 1, transfers: {} };
+  aheadDraft = null;
   imported = null;
   squad = {};
   captainId = null;
@@ -1570,6 +1772,11 @@ function setupEvents() {
     const mention = event.target.closest("[data-news-player]");
     if (mention) openPlayerInfo(Number(mention.dataset.newsPlayer), null);
   });
+  $("planAhead").addEventListener("click", onAheadClick);
+  $("planAhead").addEventListener("toggle", (event) => { // remember which squads are open
+    if (event.target.open) aheadOpen.add(Number(event.target.dataset.gw));
+    else aheadOpen.delete(Number(event.target.dataset.gw));
+  }, true);
   plannerElement.addEventListener("click", (event) => {
     const windowButton = event.target.closest("[data-plan-window]");
     if (windowButton) {

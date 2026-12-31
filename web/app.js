@@ -1114,7 +1114,7 @@ function applyImport(result) {
   save();
   render();
   showPage();
-  setStatus(`Loaded ${result.team_name} (gameweek ${result.gameweek}). Check the Leagues page for your ranks.`, "ok");
+  setStatus(`Loaded ${result.team_name} (gameweek ${result.gameweek}). ${chipsLeftText(nextGameweek(), result.chips)} Check the Leagues page for your ranks.`, "ok");
 }
 
 // ---------- leagues page ----------

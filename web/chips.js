@@ -39,6 +39,17 @@ function chipProblem(name, gw, used) {
 // The chips you can still play in this gameweek, e.g. ["bboost"].
 const chipsFor = (gw, used) => Object.keys(CHIPS).filter((name) => !chipProblem(name, gw, used));
 
+// One sentence about the chips you have left in this gameweek's set.
+// used: the chips you have played, or null when we don't know them.
+function chipsLeftText(gw, used) {
+  const set = chipSet(gw);
+  if (!used || !set) return "";
+  const usedInSet = used.filter((chip) => chipSet(chip.event) === set).map((chip) => chip.name);
+  const left = Object.keys(CHIPS).filter((name) => !usedInSet.includes(name));
+  if (!left.length) return `No chips left until GW${set.to}.`;
+  return `Chips left until GW${set.to}: ${left.map((name) => CHIPS[name]).join(", ")}.`;
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { CHIPS, CHIP_SETS, chipSet, chipProblem, chipsFor };
+  module.exports = { CHIPS, CHIP_SETS, chipSet, chipProblem, chipsFor, chipsLeftText };
 }

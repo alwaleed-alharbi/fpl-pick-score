@@ -26,6 +26,17 @@ const leagueRows = (rows) =>
     last_rank: r.entry_last_rank,
   }));
 
+// Chips the manager has played: [{ name: "wildcard", event: 4 }], or null if FPL does not answer.
+// A problem here must not stop the team from loading, so null means "we don't know".
+async function loadChips(teamId) {
+  try {
+    const history = await fpl(`entry/${teamId}/history/`);
+    return history.chips.map((chip) => ({ name: chip.name, event: chip.event }));
+  } catch (error) {
+    return null;
+  }
+}
+
 export default {
   async fetch(request) {
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
@@ -49,6 +60,7 @@ export default {
           captain: p.is_captain,
           vice: p.is_vice_captain,
         })),
+        chips: await loadChips(teamId),
         leagues: {
           classic: leagueRows(entry.leagues.classic),
           h2h: leagueRows(entry.leagues.h2h),

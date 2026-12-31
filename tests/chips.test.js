@@ -1,7 +1,7 @@
 // Tests for web/chips.js. Run with: node --test tests/*.test.js
 const test = require("node:test");
 const assert = require("node:assert");
-const { CHIPS, chipSet, chipProblem, chipsFor } = require("../web/chips.js");
+const { CHIPS, chipSet, chipProblem, chipsFor, chipsLeftText } = require("../web/chips.js");
 
 const ALL = Object.keys(CHIPS);
 const chip = (name, event) => ({ name, event });
@@ -46,4 +46,16 @@ test("chips: no Wildcard or Free Hit in GW1", () => {
 test("chips: an unknown chip or gameweek is refused", () => {
   assert.ok(chipProblem("magic", 20, []));
   assert.deepStrictEqual(chipsFor(39, []), []);
+});
+
+test("chips: the sentence says what is left in this set only", () => {
+  const used = [chip("3xc", 3), chip("wildcard", 4), chip("freehit", 14)];
+  assert.strictEqual(chipsLeftText(19, used), "Chips left until GW19: Bench Boost.");
+  assert.strictEqual(chipsLeftText(20, used), "Chips left until GW38: Wildcard, Free Hit, Bench Boost, Triple Captain.");
+  assert.strictEqual(chipsLeftText(19, [...used, chip("bboost", 18)]), "No chips left until GW19.");
+});
+
+test("chips: when we don't know the used chips, we say nothing instead of guessing", () => {
+  assert.strictEqual(chipsLeftText(19, null), "");
+  assert.strictEqual(chipsLeftText(19, undefined), ""); // a team saved before this feature
 });

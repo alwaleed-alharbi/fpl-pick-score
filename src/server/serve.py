@@ -24,6 +24,18 @@ def fpl_get(path):
         return json.load(response)
 
 
+def load_chips(team_id):
+    """Chips the manager has played: [{"name": "wildcard", "event": 4}], or None if FPL does not answer.
+
+    A problem here must not stop the team from loading, so None means "we don't know".
+    """
+    try:
+        history = fpl_get(f"entry/{team_id}/history/")
+        return [{"name": chip["name"], "event": chip["event"]} for chip in history["chips"]]
+    except Exception:
+        return None
+
+
 def load_team(team_id):
     """Fetch a manager's squad and leagues. Public data, no login needed."""
     entry = fpl_get(f"entry/{team_id}/")
@@ -58,6 +70,7 @@ def load_team(team_id):
             }
             for pick in picks["picks"]
         ],
+        "chips": load_chips(team_id),
         "leagues": {
             "classic": league_rows(entry["leagues"]["classic"]),
             "h2h": league_rows(entry["leagues"]["h2h"]),

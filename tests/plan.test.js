@@ -162,6 +162,79 @@ test("plan: a refused transfer costs nothing and does not use a free transfer", 
   assert.strictEqual(plan.weeks[1].free, 2);
 });
 
+// ---------- Wildcard and Free Hit ----------
+const swap25 = [{ out: 25, in: 26 }];
+
+test("plan: transfers cost nothing in a Wildcard or Free Hit week", () => {
+  for (const chip of ["wildcard", "freehit"]) {
+    const [week] = transferCosts([8], 1, [chip]);
+    assert.deepStrictEqual([week.extra, week.cost], [0, 0]);
+  }
+  assert.strictEqual(transferCosts([8], 1, ["bboost"])[0].cost, 28); // the other chips do not change transfers
+});
+
+test("plan: you keep your saved free transfers after a Wildcard or Free Hit, without a new one", () => {
+  assert.deepStrictEqual(column(transferCosts([8, 0, 0], 4, ["freehit"]), "free"), [4, 4, 5]);
+  assert.deepStrictEqual(column(transferCosts([0, 8, 0], 1, [null, "wildcard"]), "free"), [1, 2, 2]);
+});
+
+test("plan: the old squad comes back the week after a Free Hit", () => {
+  const plan = evaluatePlan({ ...basePlan, weeks: [swap25, []], chips: ["freehit", null] });
+  assert.ok(plan.weeks[0].squad.includes(26) && !plan.weeks[0].squad.includes(25));
+  assert.deepStrictEqual(plan.weeks[1].squad, basePlan.squad);
+  assert.strictEqual(plan.weeks[0].chip, "freehit");
+});
+
+test("plan: a Wildcard squad stays", () => {
+  const plan = evaluatePlan({ ...basePlan, startFree: 0, weeks: [swap25, []], chips: ["wildcard", null] });
+  assert.ok(plan.weeks[1].squad.includes(26));
+  assert.strictEqual(plan.weeks[0].cost, 0);
+});
+
+test("plan: a Free Hit still has to follow the squad rules", () => {
+  const plan = evaluatePlan({ ...basePlan, weeks: [[{ out: 11, in: 26 }], []], chips: ["freehit", null] });
+  assert.ok(plan.weeks[0].reason);
+  assert.deepStrictEqual(plan.weeks[0].squad, basePlan.squad);
+});
+
+test("plan: transfers after a Free Hit start from the old squad", () => {
+  const plan = evaluatePlan({ ...basePlan, weeks: [swap25, swap25], chips: ["freehit", null] });
+  assert.strictEqual(plan.weeks[1].reason, null); // 25 is back, so he can be sold again
+  assert.ok(plan.weeks[1].squad.includes(26));
+});
+
+// ---------- Bench Boost and Triple Captain ----------
+test("plan: Bench Boost counts all 15 players, in that week only", () => {
+  const xptsOf = (id) => (id === 31 ? 7 : 2);
+  const plan = evaluatePlan({ ...basePlan, xptsOf, weeks: [[], []], chips: ["bboost", null] });
+  assert.strictEqual(plan.weeks[0].chipXpts, 8); // 4 on the bench x 2
+  assert.strictEqual(plan.weeks[0].net, 7 + 14 * 2); // everybody
+  assert.strictEqual(plan.weeks[1].net, 7 + 10 * 2); // the best 11 again
+});
+
+test("plan: Triple Captain adds the captain's points once more", () => {
+  const xptsOf = (id, gw) => (id === 31 && gw === 19 ? 7 : id === 21 && gw === 20 ? 9 : 2);
+  const first = evaluatePlan({ ...basePlan, xptsOf, weeks: [[], []], chips: ["3xc", null] });
+  assert.deepStrictEqual([first.weeks[0].captain, first.weeks[0].chipXpts], [31, 7]);
+  const second = evaluatePlan({ ...basePlan, xptsOf, weeks: [[], []], chips: [null, "3xc"] });
+  assert.deepStrictEqual([second.weeks[1].captain, second.weeks[1].chipXpts], [21, 9]); // the best player of that week
+  assert.strictEqual(second.total - first.total, 2);
+});
+
+test("plan: Bench Boost and Triple Captain do not make transfers free", () => {
+  const plan = evaluatePlan({ ...basePlan, startFree: 0, weeks: [swap25, []], chips: ["bboost", null] });
+  assert.strictEqual(plan.weeks[0].cost, 4);
+  assert.strictEqual(plan.weeks[0].net, plan.weeks[0].xpts + plan.weeks[0].chipXpts - 4);
+});
+
+test("plan: without a chip, or with a Wildcard or Free Hit, no extra points are added", () => {
+  for (const chip of [null, "wildcard", "freehit"]) {
+    const plan = evaluatePlan({ ...basePlan, weeks: [[], []], chips: [chip, null] });
+    assert.deepStrictEqual([plan.weeks[0].chipXpts, plan.weeks[0].captain], [0, null]);
+    assert.strictEqual(plan.total, evaluatePlan({ ...basePlan, weeks: [[], []] }).total);
+  }
+});
+
 // ---------- suggest a plan ----------
 // Extra players who could come in. Everyone in the squad scores 2 a week and costs 5.
 const market = {

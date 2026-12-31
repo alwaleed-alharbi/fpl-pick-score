@@ -735,6 +735,14 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 .ahead-xpts { font-weight: 800; }
 .ahead-xpts b, .ahead-reason { color: #b3312c; }
 .ahead-info { margin: 2px 0 10px; font-size: 0.8rem; color: var(--muted); }
+.chip-place { margin-bottom: 10px; }
+.chip-place .menu-button { height: 38px; font-size: 0.85rem; background: var(--tint); color: var(--brand); }
+.chip-place .menu-button::after { border-color: var(--brand); }
+.menu-info { flex: none; margin-left: auto; font-size: 0.78rem; font-weight: 700; opacity: 0.85; }
+.menu-button .menu-info + *, .menu-button:has(.menu-info)::after { margin-left: 4px; }
+.menu-option[aria-disabled="true"] { cursor: default; opacity: 0.5; }
+.chip-effect { margin: 0 0 10px; font-size: 0.82rem; color: #14633b; }
+.chip-warning { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: #fff4d6; font-size: 0.86rem; }
 .ahead-reason { margin: 0 0 10px; font-size: 0.82rem; font-weight: 700; }
 .ahead-transfers { list-style: none; margin: 0 0 10px; padding: 0; font-size: 0.88rem; }
 .ahead-transfers li { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); }

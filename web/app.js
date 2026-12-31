@@ -224,7 +224,8 @@ function renderPlanner() {
 const PLAN_WEEKS = 5;
 const MAX_WEEK_TRANSFERS = 5; // enough for a first version, and keeps a week readable
 // transfers are saved per gameweek number, so last week's plan never slides into this week
-let aheadPlan = readJson(PLAN_KEY, { startFree: 1, transfers: {} }); // { startFree, transfers: { 19: [{ out, in }] } }
+let aheadPlan = readJson(PLAN_KEY, { startFree: 1, transfers: {} }); // { startFree, transfers: { 19: [{ out, in }] }, chips: { 21: "3xc" } }
+aheadPlan.chips = aheadPlan.chips || {}; // plans saved before issue #82 have no chips
 let aheadDraft = null; // the transfer you are choosing right now: { gw, out }
 let aheadSuggest = false; // are the suggestions open?
 let aheadIdeaTab = "one"; // which options are shown: "one" transfer or "two"
@@ -239,10 +240,19 @@ const xptsInGameweek = (id, gw) => gameweekXpts(playersById[id].xp || [], teamsB
 // £100m like My Team, or what your squad costs today if prices already took it above that
 const planBudget = () => Math.max(BUDGET, squadCost(aheadSquad(), playersById));
 
-function runPlan(transfersByGw) {
+// Chips: the ones you have really played (from your imported team), and the ones in this plan
+const chipsKnown = () => Array.isArray(imported?.chips);
+const playedChips = () => (chipsKnown() ? imported.chips : []);
+const plannedChips = () => checkPlannedChips(aheadPlan.chips, planGameweeks(), playedChips()); // { chips, problems }
+const asList = (chips) => Object.entries(chips).map(([gw, name]) => ({ name, event: Number(gw) }));
+const isFreeTransferChip = (name) => FREE_TRANSFER_CHIPS.includes(name);
+
+// transfersByGw: { gw: [{ out, in }] }, chipsByGw: { gw: name }
+function runPlan(transfersByGw, chipsByGw = {}) {
   const gameweeks = planGameweeks();
   return evaluatePlan({
-    squad: aheadSquad(), weeks: gameweeks.map((gw) => transfersByGw[gw] || []), startFree: aheadPlan.startFree,
+    squad: aheadSquad(), weeks: gameweeks.map((gw) => transfersByGw[gw] || []),
+    chips: gameweeks.map((gw) => chipsByGw[gw] || null), startFree: aheadPlan.startFree,
     gameweeks, playersById, budget: planBudget(), xptsOf: xptsInGameweek,
   });
 }
@@ -258,14 +268,17 @@ function renderPlanAhead() {
     view.innerHTML = `<h2>Plan ahead</h2><div class="none">Fill all 15 spots (or import your team) to plan your next ${PLAN_WEEKS} gameweeks.</div>`;
     return;
   }
-  const plan = runPlan(aheadPlan.transfers);
-  const difference = plan.total - runPlan({}).total; // against making no transfers at all
+  const { chips, problems } = plannedChips();
+  const plan = runPlan(aheadPlan.transfers, chips);
+  const difference = plan.total - runPlan({}).total; // against no transfers and no chips
   const hits = plan.weeks.reduce((sum, week) => sum + week.cost, 0);
-  const squadBefore = (i) => (i ? plan.weeks[i - 1].squad : aheadSquad());
-  const planned = plan.weeks.some((week) => (aheadPlan.transfers[week.gw] || []).length);
+  // the squad a week starts from: after a Free Hit, that is the squad from before it
+  const squadBefore = (i) => (!i ? aheadSquad() : plan.weeks[i - 1].chip === "freehit" ? squadBefore(i - 1) : plan.weeks[i - 1].squad);
+  const planned = plan.weeks.some((week) => (aheadPlan.transfers[week.gw] || []).length || aheadPlan.chips[week.gw]);
   view.innerHTML = `
     <h2>Plan ahead</h2>
     <p class="plan-note">Try transfers for the next ${plan.weeks.length} gameweeks. Your real squad above does not change. Each week counts the <strong>expected points (xPts) of your best 11</strong>, minus 4 points for every extra transfer. The captain's double points are not counted.</p>
+    ${chipNoteHtml(chips)}
     <div class="ahead-free">
       <span id="aheadFreeLabel">Free transfers you have now</span>
       <div class="plan-window" role="group" aria-labelledby="aheadFreeLabel">
@@ -276,18 +289,29 @@ function renderPlanAhead() {
     ${aheadSuggest ? aheadSuggestHtml(aheadIdeas()) : ""}
     <div class="ahead-total" role="status">
       <div><strong>${plan.total.toFixed(1)}</strong><span>xPts in ${plan.weeks.length} gameweeks${hits ? `, after -${hits} for extra transfers` : ""}</span></div>
-      ${planned ? `<div class="ahead-diff ${difference >= 0.05 ? "up" : difference <= -0.05 ? "down" : ""}">${signed(difference)} compared with no transfers</div>
+      ${planned ? `<div class="ahead-diff ${difference >= 0.05 ? "up" : difference <= -0.05 ? "down" : ""}">${signed(difference)} compared with no transfers or chips</div>
       <button type="button" class="ghost" data-ahead-clear="1">Clear plan</button>` : ""}
     </div>
-    <div class="ahead-weeks">${plan.weeks.map((week, i) => aheadWeekHtml(week, squadBefore(i))).join("")}</div>`;
+    <div class="ahead-weeks">${plan.weeks.map((week, i) => aheadWeekHtml(week, squadBefore(i), problems[week.gw])).join("")}</div>`;
+  plan.weeks.forEach((week, i) => placeChipMenu(week, i, chips));
   if (aheadSuggest) $("aheadPositionPlace").append(aheadPositionMenu.root);
   const drafting = plan.weeks.findIndex((week) => aheadDraft && week.gw === aheadDraft.gw);
   if (drafting >= 0) placeAheadMenus(squadBefore(drafting), aheadPlan.transfers[aheadDraft.gw] || []);
 }
 
+// Which chips are about to be lost, or how to let the app know your chips
+function chipNoteHtml(chips) {
+  if (!chipsKnown()) return `<p class="plan-note">Import your team with your Team ID so the chip menus know which chips you have already played.</p>`;
+  const lost = chipsToLose(planGameweeks(), [...playedChips(), ...asList(chips)]);
+  if (!lost) return "";
+  const names = lost.names.map((name) => CHIPS[name]).join(", ");
+  const one = lost.names.length === 1;
+  return `<p class="chip-warning"><strong>⚠ ${names}:</strong> ${one ? "you lose this chip" : "you lose these chips"} after GW${lost.lastGw} if you don't use ${one ? "it" : "them"}. New chips start in GW${lost.lastGw + 1}.</p>`;
+}
+
 const signed = (value) => `${value >= 0.05 ? "+" : ""}${Math.abs(value) < 0.05 ? "0.0" : value.toFixed(1)}`;
 
-function aheadWeekHtml(week, before) {
+function aheadWeekHtml(week, before, chipIssue) {
   const transfers = aheadPlan.transfers[week.gw] || [];
   const nameOf = (id) => (playersById[id] ? `${escapeHtml(playersById[id].name)} <small>${teamsById[playersById[id].team_id].team_short}</small>` : "Unknown player");
   const rows = transfers.map((t, i) => `
@@ -298,13 +322,16 @@ function aheadWeekHtml(week, before) {
     <article class="ahead-week">
       <header>
         <h3>GW${week.gw}</h3>
-        <span class="ahead-xpts">${week.xpts.toFixed(1)} xPts${week.cost ? ` <b>-${week.cost}</b>` : ""}</span>
+        <span class="ahead-xpts">${(week.xpts + week.chipXpts).toFixed(1)} xPts${week.cost ? ` <b>-${week.cost}</b>` : ""}</span>
       </header>
-      <p class="ahead-info">${week.free} free ${week.free === 1 ? "transfer" : "transfers"} · ${week.made} used${week.extra ? ` · ${week.extra} extra` : ""}</p>
+      <p class="ahead-info">${isFreeTransferChip(week.chip) ? `${week.made} ${week.made === 1 ? "transfer" : "transfers"}, all free` : `${week.free} free ${week.free === 1 ? "transfer" : "transfers"} · ${week.made} used${week.extra ? ` · ${week.extra} extra` : ""}`}</p>
+      <div class="chip-place" id="chipPlace${week.gw}"></div>
+      ${week.chip ? `<p class="chip-effect">${chipEffectText(week)}</p>` : ""}
+      ${chipIssue ? `<p class="ahead-reason">⚠ Chip not counted: ${escapeHtml(chipIssue)}</p>` : ""}
       ${rows ? `<ul class="ahead-transfers">${rows}</ul>` : ""}
       ${week.reason ? `<p class="ahead-reason">⚠ Not counted: ${escapeHtml(week.reason)}</p>` : ""}
       ${drafting ? aheadDraftHtml(week.gw, before)
-        : transfers.length < MAX_WEEK_TRANSFERS && !week.reason ? `<button type="button" class="ghost" data-ahead-add="${week.gw}">Add transfer</button>` : ""}
+        : transfers.length < (isFreeTransferChip(week.chip) ? 15 : MAX_WEEK_TRANSFERS) && !week.reason ? `<button type="button" class="ghost" data-ahead-add="${week.gw}">Add transfer</button>` : ""}
       <details data-gw="${week.gw}" ${aheadOpen.has(week.gw) ? "open" : ""}>
         <summary>Squad and best 11${week.formation ? ` (${week.formation})` : ""}</summary>
         ${aheadSquadHtml(week)}
@@ -312,20 +339,77 @@ function aheadWeekHtml(week, before) {
     </article>`;
 }
 
+function chipEffectText(week) {
+  if (week.chip === "bboost") return `Your bench adds <b>${signed(week.chipXpts)}</b> xPts.`;
+  if (week.chip === "3xc") return `${week.captain ? escapeHtml(playersById[week.captain].name) : "Your captain"} counts 3 times: <b>${signed(week.chipXpts)}</b> xPts.`;
+  if (week.chip === "wildcard") return "Transfers cost no points, and the new squad stays.";
+  return `Transfers cost no points. Your old squad comes back in GW${week.gw + 1}.`;
+}
+
+// One chip menu per week, made once and moved into its week each time the section is redrawn.
+const chipMenus = [];
+function placeChipMenu(week, index, chips) {
+  const { gw } = week;
+  if (!chipMenus[index]) {
+    const made = newAheadMenu(`chipMenu${index}`, "Chip", () => chooseChip(made.gw, made.menu.value));
+    chipMenus[index] = made;
+  }
+  const { root, menu } = chipMenus[index];
+  chipMenus[index].gw = gw;
+  const others = Object.fromEntries(Object.entries(chips).filter(([week]) => Number(week) !== gw));
+  const without = runPlan(aheadPlan.transfers, others).total;
+  const rows = Object.entries(CHIPS).map(([name, text]) => {
+    const problem = chipProblem(name, gw, [...playedChips(), ...asList(others)]);
+    if (problem) return { value: name, text, info: blockedText(name, gw, others), disabled: true };
+    const gain = runPlan(aheadPlan.transfers, { ...others, [gw]: name }).total - without;
+    const nothingYet = isFreeTransferChip(name) && !week.made;
+    return { value: name, text, info: nothingYet ? "free transfers" : `${signed(gain)} xPts` };
+  });
+  const chosen = aheadPlan.chips[gw] || "";
+  menu.setOptions([{ value: "", text: "No chip" }, ...rows], chosen);
+  $(`chipPlace${gw}`).append(root);
+}
+
+// Why a chip is grey, short enough for the menu (the full rules are in chipProblem, web/chips.js)
+function blockedText(name, gw, planned) {
+  const inSet = (chip) => chip.name === name && chipSet(chip.event) === chipSet(gw);
+  const played = playedChips().find(inSet);
+  if (played) return `used in GW${played.event}`;
+  const later = asList(planned).find(inSet);
+  if (later) return `planned in GW${later.event}`;
+  return name === "freehit" ? "not 2 weeks in a row" : "not possible";
+}
+
+function chooseChip(gw, name) {
+  if (name) aheadPlan.chips[gw] = name;
+  else delete aheadPlan.chips[gw];
+  savePlan();
+  chipMenus.find((made) => made.gw === gw).root.querySelector("button").focus();
+}
+
+// Suggestions are for the coming gameweek, so a Wildcard or Free Hit planned there changes them:
+// transfers are free, and with a Free Hit only that one gameweek counts.
+function ideaChip() {
+  const name = plannedChips().chips[nextGameweek()];
+  return isFreeTransferChip(name) ? name : null;
+}
+const ideaGameweeks = () => (ideaChip() === "freehit" ? [nextGameweek()] : planGameweeks());
+const ideaFreeTransfers = () => (ideaChip() ? MAX_FREE_TRANSFERS : aheadPlan.startFree);
+
 // The best options for the coming gameweek (suggestTransfers in web/plan.js): { one: [...], two: [...] }
 function aheadIdeas() {
   const candidates = data.players
     .filter((p) => (p.minutes || 0) >= MIN_MINUTES_FOR_SUGGESTION && p.availability > 0)
     .map((p) => p.player_id);
   return suggestTransfers({
-    squad: aheadSquad(), candidates, startFree: aheadPlan.startFree, gameweeks: planGameweeks(),
+    squad: aheadSquad(), candidates, startFree: ideaFreeTransfers(), gameweeks: ideaGameweeks(),
     playersById, budget: planBudget(), xptsOf: xptsInGameweek, isEasier: hasEasierGames, position: aheadPosition,
   });
 }
 
 // Average difficulty of a player's games in the planned gameweeks (1 easy to 5 hard, FPL's own rating)
 function planDifficulty(id) {
-  const gameweeks = planGameweeks();
+  const gameweeks = ideaGameweeks();
   const games = teamsById[playersById[id].team_id].fixtures.filter((f) => gameweeks.includes(f.gw));
   return games.length ? games.reduce((sum, f) => sum + f.diff, 0) / games.length : 5; // no game at all is the worst
 }
@@ -334,7 +418,7 @@ const hasEasierGames = (outId, inId) => planDifficulty(inId) < planDifficulty(ou
 // Two tabs (1 or 2 transfers), each with a ranked list: one suggestion for each player you could sell.
 function aheadSuggestHtml(ideas) {
   const gw = nextGameweek();
-  const lastGw = planGameweeks().at(-1);
+  const lastGw = ideaGameweeks().at(-1);
   const options = ideas[aheadIdeaTab];
   const tab = (key, label) => {
     const best = ideas[key][0];
@@ -343,7 +427,7 @@ function aheadSuggestHtml(ideas) {
   const kind = aheadPosition === "all" ? "" : `${AHEAD_POSITIONS[aheadPosition].one} `;
   const empty = aheadIdeaTab === "one"
     ? `No ${kind || "single "}transfer you can afford adds points to your best 11.${kind ? "" : " Save your free transfer."}`
-    : `No pair of ${kind}transfers ${transferCosts([2], aheadPlan.startFree)[0].cost ? "earns back what it costs" : "adds points to your best 11"}.`;
+    : `No pair of ${kind}transfers ${transferCosts([2], ideaFreeTransfers())[0].cost ? "earns back what it costs" : "adds points to your best 11"}.`;
   const suggested = new Set(ideas.one.map((idea) => idea.transfers[0].out));
   const keep = aheadSquad()
     .filter((id) => !suggested.has(id) && (aheadPosition === "all" || playersById[id].position === aheadPosition))
@@ -358,7 +442,7 @@ function aheadSuggestHtml(ideas) {
       </div>
       ${options.length ? `<ol>${options.map((idea, i) => aheadIdeaHtml(idea, String(i), gw, lastGw)).join("")}</ol>` : `<div class="none">${empty}</div>`}
       ${keepNote}
-      <p class="plan-note">One suggestion for each player out. The new player is expected to score more and, when possible, has easier games. Big number: xPts added to your best 11 from GW${gw} to GW${lastGw}, after any points cost. All transfers are made in GW${gw}, from the squad above. In the coloured boxes, green is an easy game and red a hard one; H is a home game and A is away. These are predictions: when two options are close, choose the player you trust more and check the news.${options.length && options[0].gain < SMALL_GAIN ? " <strong>These gains are small, so saving your transfer may be just as good.</strong>" : ""}</p>
+      <p class="plan-note">One suggestion for each player out. The new player is expected to score more and, when possible, has easier games. Big number: xPts added to your best 11 ${lastGw === gw ? `in GW${gw}` : `from GW${gw} to GW${lastGw}`}, after any points cost.${ideaChip() ? ` Transfers are free because you planned ${CHIPS[ideaChip()]} in GW${gw}.` : ""} Bench Boost and Triple Captain points are not included here. All transfers are made in GW${gw}, from the squad above. In the coloured boxes, green is an easy game and red a hard one; H is a home game and A is away. These are predictions: when two options are close, choose the player you trust more and check the news.${options.length && options[0].gain < SMALL_GAIN ? " <strong>These gains are small, so saving your transfer may be just as good.</strong>" : ""}</p>
     </div>`;
 }
 
@@ -371,7 +455,7 @@ function aheadIdeaHtml(idea, place, gw, lastGw) {
     return `<span class="ahead-idea-player ${out ? "out" : ""}"><img src="${shirtUrl(team.team_code)}" alt="">
       <span><b>${escapeHtml(p.name)}</b><small><img src="${badgeUrl(team.team_code)}" alt="">${team.team_short} · £${p.price.toFixed(1)}m</small></span></span>`;
   };
-  const planXpts = (id) => planGameweeks().reduce((sum, week) => sum + xptsInGameweek(id, week), 0).toFixed(1);
+  const planXpts = (id) => ideaGameweeks().reduce((sum, week) => sum + xptsInGameweek(id, week), 0).toFixed(1);
   const swapHtml = (t) => `
     <div class="ahead-swap">
       ${playerHtml(t.out, true)}<span class="plan-arrow" aria-label="to">→</span>${playerHtml(t.in)}
@@ -379,7 +463,7 @@ function aheadIdeaHtml(idea, place, gw, lastGw) {
       <small class="ahead-why"><span>${planXpts(t.out)} → <b>${planXpts(t.in)} xPts</b></span>
         <span class="${t.easier ? "easier" : ""}">${t.easier ? "✓ Easier games" : "Games not easier"} (difficulty ${planDifficulty(t.out).toFixed(1)} → ${planDifficulty(t.in).toFixed(1)})</span></small>
     </div>`;
-  const withIdea = runPlan({ [gw]: idea.transfers }).weeks[0];
+  const withIdea = runPlan({ [gw]: idea.transfers }, { [gw]: ideaChip() }).weeks[0];
   const firstWeek = withIdea.net - runPlan({}).weeks[0].net; // the points cost is paid in the first week
   const left = planBudget() - squadCost(withIdea.squad, playersById);
   const others = idea.others || [];
@@ -545,6 +629,7 @@ function onAheadClick(event) {
     savePlan();
   } else if (aheadClear) {
     aheadPlan.transfers = {};
+    aheadPlan.chips = {};
     aheadDraft = null;
     savePlan();
   } else if (aheadCancel) {
@@ -872,7 +957,8 @@ function closeDetail() {
 // A normal <select> cannot show images, so this is our own: a button that opens a list.
 // Keyboard: arrows, Home/End, Enter or Space to choose, Escape to close, letters to jump.
 function createMenu(root, label, onChange) {
-  let options = []; // [{ value, text, image }], and for a player also { badge, note, price, xpts }
+  let options = []; // [{ value, text, image }], for a player also { badge, note, price, xpts },
+  // and { info, disabled }: a small text on the right, and a row that can't be chosen
   let active = 0; // the highlighted row while the list is open
   root.innerHTML = `
     <button type="button" class="menu-button" role="combobox" aria-haspopup="listbox"
@@ -882,7 +968,7 @@ function createMenu(root, label, onChange) {
   const list = root.querySelector(".menu-list");
 
   const content = (o) =>
-    `${o.image ? `<img src="${o.image}" alt="" onerror="this.style.visibility='hidden'">` : ""}${o.note ? playerContent(o) : `<span>${escapeHtml(o.text)}</span>`}`;
+    `${o.image ? `<img src="${o.image}" alt="" onerror="this.style.visibility='hidden'">` : ""}${o.note ? playerContent(o) : `<span>${escapeHtml(o.text)}</span>${o.info ? `<small class="menu-info">${escapeHtml(o.info)}</small>` : ""}`}`;
   const playerContent = (o) => `
     <span class="menu-player"><strong>${escapeHtml(o.text)}</strong>
       <small><img src="${o.badge}" alt="" onerror="this.style.visibility='hidden'">${o.note}</small></span>
@@ -906,6 +992,7 @@ function createMenu(root, label, onChange) {
     button.removeAttribute("aria-activedescendant");
   }
   function choose(index) {
+    if (options[index].disabled) return;
     menu.value = options[index].value;
     showChoice();
     close();
@@ -955,7 +1042,7 @@ function createMenu(root, label, onChange) {
       options = newOptions;
       menu.value = value;
       list.innerHTML = options
-        .map((o, i) => `<div class="menu-option" role="option" id="${root.id}-${i}">${content(o)}</div>`)
+        .map((o, i) => `<div class="menu-option" role="option" id="${root.id}-${i}" ${o.disabled ? `aria-disabled="true"` : ""}>${content(o)}</div>`)
         .join("");
       showChoice();
       close();
@@ -1114,7 +1201,7 @@ function applyImport(result) {
   save();
   render();
   showPage();
-  setStatus(`Loaded ${result.team_name} (gameweek ${result.gameweek}). Check the Leagues page for your ranks.`, "ok");
+  setStatus(`Loaded ${result.team_name} (gameweek ${result.gameweek}). ${chipsLeftText(nextGameweek(), result.chips)} Check the Leagues page for your ranks.`, "ok");
 }
 
 // ---------- leagues page ----------
@@ -1734,7 +1821,7 @@ function forgetTeam() {
   localStorage.removeItem(IMPORT_KEY);
   localStorage.removeItem(SAVE_KEY);
   localStorage.removeItem(PLAN_KEY);
-  aheadPlan = { startFree: 1, transfers: {} };
+  aheadPlan = { startFree: 1, transfers: {}, chips: {} };
   aheadDraft = null;
   imported = null;
   squad = {};

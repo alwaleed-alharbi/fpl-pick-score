@@ -12,7 +12,7 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 2. **Transform:** clean it into SQL tables (DuckDB locally, Databricks later)
 3. **Score:** calculate a Pick Score weighted differently for GKP, DEF, MID and FWD
 4. **News:** collect press conferences, injury updates and leaks from open sources and label how reliable each one is
-5. **Display:** a website with your team on a pitch, player cards, a Compare page, a Fixtures page, transfer planner, league ranks and a News page
+5. **Display:** a website with your team on a pitch, player cards, a Compare page, a Fixtures page, transfer planner, a 5-gameweek "Plan ahead" view, league ranks and a News page
 
 ## Project structure
 | Folder | Purpose |
@@ -58,7 +58,7 @@ python src/transform/load_duckdb.py        # build the cleaned tables
 python src/scoring/build_pick_scores.py    # build the pick_scores table
 python src/export/export_web_data.py       # write the data file for the website
 python -m pytest -v                        # check the score rules
-node --test tests/*.test.js                # check the website rules (Compare page, team rules, fixture ticker)
+node --test tests/*.test.js                # check the website rules (Compare page, team rules, fixture ticker, Plan ahead)
 ```
 
 Or run all four steps at once:
@@ -365,6 +365,28 @@ FPL's own attack and defence ratings are all 0 this season, so those two use the
 
 The levels are built by `src/ticker/build_ticker.py` (tested in `tests/test_ticker.py`), which runs in the daily refresh. The sorting is in `web/ticker.js` (tested in `tests/ticker.test.js`).
 
+## How Plan ahead works (issue #80)
+**Plan ahead** on My Team lets you try transfers for the next 5 gameweeks and compare the result with making none. Your real squad does not change, and the plan is saved in your browser.
+
+- **Free transfers:** you get 1 a week and can save up to 5. Every extra transfer costs 4 points.
+- **Points:** each week counts the expected points (xPts) of your **best 11** in a legal formation. The captain's double points are not counted.
+- **Rules:** same position, your budget and max 3 players per club. A planned transfer that breaks a rule is marked "Not counted" with the reason.
+
+**Suggest a plan** compares transfers for the coming gameweek:
+
+| Tab | What it shows |
+|---|---|
+| **1 transfer** | One suggestion for each player you could sell, with up to 2 other replacements |
+| **2 transfers** | Up to 5 pairs. Each player is sold in one pair only, so the pairs are really different |
+
+- The new player must be expected to score more than the old one. Players with **easier games** (lower average FPL difficulty) come first; if none fits, the best other player is shown as "Games not easier".
+- Suggestions are ranked by the xPts they add to your best 11 over the 5 gameweeks, after any points cost. Swaps that add nothing are left out.
+- A menu shows one position only. In "2 transfers", both transfers are then in that position.
+
+**Limits:** xPts is a prediction. The planner uses today's prices for buying and selling, does not know about chips (Wildcard, Free Hit and so on), and only suggests transfers for the coming gameweek, not the best order over all 5 weeks.
+
+The rules are in `web/plan.js` (tested in `tests/plan.test.js`).
+
 ## How the Price Changes page works
 
 FPL's real price algorithm is secret, so this page is a **prediction**, not a fact. `src/prices/build_prices.py` reads the official FPL data (net transfers this gameweek, ownership, price) and ranks players by net transfers as a share of all managers. Strong one-sided pressure is labelled **Likely**; a weaker signal is **Unverified**. Players owned by under 0.5% of managers or unavailable are skipped. It runs in the daily refresh and can be run alone with `python src/prices/build_prices.py`.
@@ -418,3 +440,4 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ Captain mode on the Compare page: players from any position, captain and vice-captain by next-gameweek xPts, with reasons
 - ✅ My Team "Best captain" tile uses the same next-gameweek xPts rule as Compare, with C, V and reasons
 - ✅ Captain backtest: the xPts captain beat form, points per game and a random pick over GW6-GW15 (small sample, see limits)
+- ✅ Plan ahead: try transfers over 5 gameweeks with free transfers and -4 hits, and get suggestions for 1 or 2 transfers

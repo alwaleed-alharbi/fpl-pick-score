@@ -1,7 +1,7 @@
 // Tests for web/chips.js. Run with: node --test tests/*.test.js
 const test = require("node:test");
 const assert = require("node:assert");
-const { CHIPS, chipSet, chipProblem, chipsFor, chipsLeftText } = require("../web/chips.js");
+const { CHIPS, chipSet, chipProblem, chipsFor, checkPlannedChips, chipsToLose, chipsLeftText } = require("../web/chips.js");
 
 const ALL = Object.keys(CHIPS);
 const chip = (name, event) => ({ name, event });
@@ -58,4 +58,27 @@ test("chips: the sentence says what is left in this set only", () => {
 test("chips: when we don't know the used chips, we say nothing instead of guessing", () => {
   assert.strictEqual(chipsLeftText(19, null), "");
   assert.strictEqual(chipsLeftText(19, undefined), ""); // a team saved before this feature
+});
+
+const WEEKS = [19, 20, 21, 22, 23];
+
+test("chips: a planned chip that breaks a rule is refused with the reason", () => {
+  const used = [chip("3xc", 3)];
+  const { chips, problems } = checkPlannedChips({ 19: "3xc", 20: "3xc", 22: "3xc", 23: "bboost" }, WEEKS, used);
+  assert.deepStrictEqual(chips, { 20: "3xc", 23: "bboost" });
+  assert.match(problems[19], /already used in GW3/);
+  assert.match(problems[22], /already used in GW20/);
+});
+
+test("chips: planned chips of past gameweeks are ignored", () => {
+  assert.deepStrictEqual(checkPlannedChips({ 18: "bboost" }, WEEKS, []), { chips: {}, problems: {} });
+});
+
+test("chips: you are warned about chips you will lose, until you use or plan them", () => {
+  const used = [chip("3xc", 3), chip("wildcard", 4), chip("freehit", 14)];
+  assert.deepStrictEqual(chipsToLose(WEEKS, used), { names: ["bboost"], lastGw: 19 });
+  assert.strictEqual(chipsToLose(WEEKS, [...used, chip("bboost", 19)]), null);
+  assert.deepStrictEqual(chipsToLose(WEEKS, [...used, chip("bboost", 20)]).names, ["bboost"]); // that is the new one
+  assert.strictEqual(chipsToLose([20, 21, 22, 23, 24], used), null); // the second set ends in GW38
+  assert.strictEqual(chipsToLose([35, 36, 37, 38], []).names.length, 4);
 });

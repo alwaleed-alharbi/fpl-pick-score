@@ -41,6 +41,35 @@ function chipProblem(name, gw, used) {
 // The chips you can still play in this gameweek, e.g. ["bboost"].
 const chipsFor = (gw, used) => Object.keys(CHIPS).filter((name) => !chipProblem(name, gw, used));
 
+// Checks the chips you planned, week by week. planned: { gameweek: name }, e.g. { 21: "3xc" };
+// used: the chips you have really played. Returns { chips: { gw: name }, problems: { gw: reason } }:
+// a chip that breaks a rule (for example because you have played it since) goes to `problems`.
+function checkPlannedChips(planned, gameweeks, used) {
+  const accepted = [...used];
+  const result = { chips: {}, problems: {} };
+  for (const gw of gameweeks) {
+    const name = planned[gw];
+    if (!name) continue;
+    const problem = chipProblem(name, gw, accepted);
+    if (problem) {
+      result.problems[gw] = problem;
+    } else {
+      result.chips[gw] = name;
+      accepted.push({ name, event: gw });
+    }
+  }
+  return result;
+}
+
+// Chips you will lose soon: their set ends during these gameweeks and they are not used or planned.
+// used: played AND planned chips. Returns { names, lastGw } or null.
+function chipsToLose(gameweeks, used) {
+  const set = chipSet(gameweeks[0]);
+  if (!set || !gameweeks.includes(set.to)) return null;
+  const names = Object.keys(CHIPS).filter((name) => !used.some((chip) => chip.name === name && chipSet(chip.event) === set));
+  return names.length ? { names, lastGw: set.to } : null;
+}
+
 // One sentence about the chips you have left in this gameweek's set.
 // used: the chips you have played, or null when we don't know them.
 function chipsLeftText(gw, used) {
@@ -53,5 +82,5 @@ function chipsLeftText(gw, used) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { CHIPS, CHIP_SETS, FREE_TRANSFER_CHIPS, chipSet, chipProblem, chipsFor, chipsLeftText };
+  module.exports = { CHIPS, CHIP_SETS, FREE_TRANSFER_CHIPS, chipSet, chipProblem, chipsFor, checkPlannedChips, chipsToLose, chipsLeftText };
 }

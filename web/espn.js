@@ -26,19 +26,22 @@ function espnGameId(scoreboard, home, away) {
 function nameWords(name) {
   const letters = { ø: "o", ß: "ss", ı: "i", đ: "d", ł: "l", æ: "ae" }; // these are not letter + accent
   return name.toLowerCase().replace(/[øßıđłæ]/g, (letter) => letters[letter])
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z]+/).filter(Boolean);
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z]+/).filter(Boolean)
+    .map((word) => (word === "junior" ? "jr" : word));
 }
 
 // The FPL player with this full name, or null when we are not sure. players: [{ player_id, name }] of his team.
-// FPL's name is short ("B.Fernandes"), so all its words must be in the full name. The longest match wins.
+// FPL's name is short ("B.Fernandes"), so all its words must be in the full name.
+// The longest match wins, then the last name: "James Justin" is Justin, not his teammate James.
 function findPlayer(fullName, players) {
   const full = nameWords(fullName);
   const isIn = (word) => full.some((other) => other === word || (word.length === 1 && other.startsWith(word)));
   const matches = players
     .map((player) => ({ player, words: nameWords(player.name) }))
     .filter(({ words }) => words.length && words.every(isIn))
-    .sort((a, b) => b.words.length - a.words.length);
-  if (!matches.length || matches[1]?.words.length === matches[0].words.length) return null;
+    .map(({ player, words }) => ({ player, score: 2 * words.length + (words.includes(full.at(-1)) ? 1 : 0) }))
+    .sort((a, b) => b.score - a.score);
+  if (!matches.length || matches[1]?.score === matches[0].score) return null;
   return matches[0].player;
 }
 
@@ -95,6 +98,54 @@ function espnGoals(events, side, score) {
   return goals.length === score ? goals : null;
 }
 
+// How far forward a position is: goalkeeper 0, defenders 1, ... striker 6
+const POSITION_DEPTH = {
+  G: 0, CD: 1, LB: 1, RB: 1, LWB: 1, RWB: 1, SW: 2, DM: 2, CM: 3, LM: 3, RM: 3, AM: 4, CF: 5, LF: 5, RF: 5, F: 6,
+};
+// How far to the right: "LB" -2, "CD-L" -1, "CD" 0, "CD-R" 1, "RB" 2
+const positionSide = (code) =>
+  (code.startsWith("L") ? -2 : code.startsWith("R") ? 2 : code.endsWith("-L") ? -1 : code.endsWith("-R") ? 1 : 0);
+
+// The real lineup of one team, or null when ESPN does not have it (yet) or it looks wrong.
+// { formation: "4-2-3-1", rows: [[goalkeeper], [defenders], ...], subs, bench }
+// Every player: { id, name, off, on, replaced }. id is null when we could not find him in FPL. off and on are minutes.
+// Our pitch has the goalkeeper at the top, so the team plays towards you: its right side is on your left.
+function espnLineup(summary, side, players) {
+  const team = summary?.rosters?.find((roster) => roster.homeAway === side);
+  const starters = (team?.roster ?? []).filter((entry) => entry.starter);
+  const sizes = (team?.formation ?? "").split("-").map(Number);
+  if (starters.length !== 11 || sizes.reduce((sum, size) => sum + size, 0) !== 10) return null;
+
+  const swaps = (summary.keyEvents ?? [])
+    .filter((event) => event.type?.type === "substitution" && event.participants?.length === 2)
+    .map((event) => ({ minute: espnMinute(event.clock), on: event.participants[0].athlete, off: event.participants[1].athlete }));
+  const nameOf = (athlete) => findPlayer(athlete.displayName, players)?.name ?? athlete.displayName;
+  const person = ({ athlete }) => {
+    const cameOn = swaps.find((swap) => swap.on.id === athlete.id);
+    return {
+      id: findPlayer(athlete.displayName, players)?.player_id ?? null,
+      name: nameOf(athlete),
+      off: swaps.find((swap) => swap.off.id === athlete.id)?.minute ?? null,
+      on: cameOn?.minute ?? null,
+      replaced: cameOn ? nameOf(cameOn.off) : null,
+    };
+  };
+
+  const code = (entry) => entry.position?.abbreviation ?? "";
+  const depth = (entry) => POSITION_DEPTH[code(entry).split("-")[0]] ?? 3;
+  const inOrder = [...starters].sort((a, b) => depth(a) - depth(b));
+  const rows = [1, ...sizes].map((size) =>
+    inOrder.splice(0, size).sort((a, b) => positionSide(code(b)) - positionSide(code(a))).map(person));
+  const others = team.roster.filter((entry) => !entry.starter).map(person);
+  const order = swaps.map((swap) => nameOf(swap.on));
+  return {
+    formation: team.formation,
+    rows,
+    subs: others.filter((p) => p.on !== null).sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name)),
+    bench: others.filter((p) => p.on === null),
+  };
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { espnGameId, findPlayer, espnEvents, espnStats, espnGoals };
+  module.exports = { espnGameId, findPlayer, espnEvents, espnStats, espnGoals, espnLineup };
 }

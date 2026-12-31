@@ -1040,3 +1040,9 @@ a.league-card:hover, a.league-card:focus-visible { border-color: var(--brand-3);
   .minute-line h3 { grid-column: auto; grid-row: auto; font-size: 1rem; }
   .minute-line li { border-radius: 16px; padding-right: 8px; gap: 5px; }
 }
+.game-lineup h2 em { margin-left: auto; padding: 3px 12px; border-radius: 999px; background: var(--brand); color: #fff; font-family: var(--font-display); font-style: normal; font-size: 1.05rem; letter-spacing: 0.04em; }
+.came-on { min-width: 44px; font-variant-numeric: tabular-nums; }
+.game-bench { display: flex; flex-wrap: wrap; gap: 6px; }
+.game-bench span { padding: 5px 11px; border-radius: 999px; background: var(--tint); font-size: 0.82rem; font-weight: 600; cursor: pointer; }
+.game-bench span.mine { background: var(--accent); }
+.game-bench span:not([data-info]), .game-lineup .spot:not([data-info]) { cursor: default; }

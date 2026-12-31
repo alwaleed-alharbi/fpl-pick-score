@@ -14,14 +14,26 @@ function gameState(game) {
   return game.started ? "live" : "soon";
 }
 
+const LINEUPS_FROM = 90 * 60 * 1000; // clubs announce their lineups about 75 minutes before kickoff
+const LINEUPS_REFRESH = 5 * 60 * 1000; // before kickoff, look for them every 5 minutes
+
+// Is it time to look for the lineups of this game?
+const lineupsMayBeOut = (game, now) =>
+  gameState(game) !== "soon" || (Boolean(game.kickoff) && Date.parse(game.kickoff) - now <= LINEUPS_FROM);
+
 // How long to wait before asking for new data, in milliseconds. null: no game left, so stop asking.
-function nextRefresh(games, now) {
+// wantLineups: also come back before kickoff to look for the lineups
+function nextRefresh(games, now, wantLineups = false) {
   if (games.some((game) => gameState(game) === "live")) return LIVE_REFRESH;
   const waits = games
     .filter((game) => gameState(game) === "soon" && game.kickoff)
     .map((game) => Date.parse(game.kickoff) - now)
     .filter((wait) => wait > -LATE_START);
-  return waits.length ? Math.max(LIVE_REFRESH, Math.min(...waits)) : null;
+  if (!waits.length) return null;
+  const kickoffIn = Math.min(...waits);
+  if (wantLineups && kickoffIn > LINEUPS_FROM) return kickoffIn - LINEUPS_FROM;
+  if (wantLineups && kickoffIn > LINEUPS_REFRESH) return LINEUPS_REFRESH;
+  return Math.max(LIVE_REFRESH, kickoffIn);
 }
 
 // Bonus points of a game: { confirmed, points: Map(player_id -> 1, 2 or 3) }.
@@ -99,5 +111,5 @@ function gameLineups(game, players, teamOf, positionOf) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { gameState, nextRefresh, gameBonus, livePoints, pickMultiplier, teamLivePoints, bestPlayers, gameLineups };
+  module.exports = { gameState, nextRefresh, lineupsMayBeOut, gameBonus, livePoints, pickMultiplier, teamLivePoints, bestPlayers, gameLineups };
 }

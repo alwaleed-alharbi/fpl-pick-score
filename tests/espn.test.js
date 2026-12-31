@@ -2,7 +2,7 @@
 // Run with: node --test tests/*.test.js
 const test = require("node:test");
 const assert = require("node:assert");
-const { espnGameId, findPlayer, espnEvents, espnStats, espnGoals } = require("../web/espn.js");
+const { espnGameId, findPlayer, espnEvents, espnStats, espnGoals, espnLineup } = require("../web/espn.js");
 
 const people = (...names) => names.map((name, i) => ({ player_id: i + 1, name }));
 const event = (type, team, minute, names = [], scoringPlay = false) => ({
@@ -30,8 +30,11 @@ test("espn: matches full names to FPL's short names", () => {
   assert.strictEqual(found("Martin Odegaard", "Ødegaard"), "Ødegaard");
   assert.strictEqual(found("Brandon Thomas-Asante", "Thomas", "Thomas-Asante"), "Thomas-Asante");
   assert.strictEqual(found("Junior Kroupi", "Kluivert"), null);
+  assert.strictEqual(found("Junior Kroupi", "Kroupi.Jr"), "Kroupi.Jr");
   assert.strictEqual(found("Jacob Murphy", "Murphy", "J.Murphy"), "J.Murphy");
-  assert.strictEqual(found("Alex Smith", "Smith", "Alex"), null); // two equally good matches: not sure
+  assert.strictEqual(found("James Justin", "James", "Justin"), "Justin"); // the last name decides
+  assert.strictEqual(found("Daniel James", "James", "Justin"), "James");
+  assert.strictEqual(found("Alex Smith", "Smith", "Smith"), null); // two equally good matches: not sure
 });
 
 test("espn: events have a minute, a team, a scorer and an assist", () => {
@@ -62,6 +65,37 @@ test("espn: stats only when both teams have them", () => {
   assert.deepStrictEqual(espnStats(answer), [
     { label: "Possession", unit: "%", home: 28.9, away: 71.1 }, { label: "Shots", unit: "", home: 0, away: 20 },
   ]);
+});
+
+// 11 starters with their positions, and two players on the bench
+const POSITIONS = {
+  "4-2-3-1": "F AM-L AM AM-R LM RM LB CD-L CD-R RB G", "3-1-4-2": "G CD CD-L CD-R SW LM CM-L CM-R RM CF-L CF-R",
+};
+const roster = (formation) => ({ homeAway: "home", formation, roster: [
+  ...POSITIONS[formation].split(" ").map((abbreviation) => ({ starter: true, position: { abbreviation }, athlete: { id: abbreviation, displayName: `Mr ${abbreviation}` } })),
+  { starter: false, athlete: { id: "s1", displayName: "Bukayo Saka" } }, { starter: false, athlete: { id: "s2", displayName: "Someone Else" } }] });
+
+test("espn: the lineup stands in the real formation, with the team's right side on your left", () => {
+  const rows = (formation) => espnLineup({ rosters: [roster(formation)] }, "home", []).rows.map((row) => row.map((p) => p.name.slice(3)));
+  assert.deepStrictEqual(rows("4-2-3-1"), [["G"], ["RB", "CD-R", "CD-L", "LB"], ["RM", "LM"], ["AM-R", "AM", "AM-L"], ["F"]]);
+  assert.deepStrictEqual(rows("3-1-4-2"), [["G"], ["CD-R", "CD", "CD-L"], ["SW"], ["RM", "CM-R", "CM-L", "LM"], ["CF-R", "CF-L"]]);
+});
+
+test("espn: substitutions have a minute and the player who went off", () => {
+  const swap = { ...event("substitution", "1", "58'"), participants: [
+    { athlete: { id: "s1", displayName: "Bukayo Saka" } }, { athlete: { id: "F", displayName: "Mr F" } }] };
+  const lineup = espnLineup({ rosters: [roster("4-2-3-1")], keyEvents: [swap] }, "home", [{ player_id: 7, name: "Saka" }]);
+  assert.deepStrictEqual(lineup.subs, [{ id: 7, name: "Saka", off: null, on: "58'", replaced: "Mr F" }]);
+  assert.strictEqual(lineup.rows[4][0].off, "58'");
+  assert.deepStrictEqual(lineup.bench.map((p) => p.name), ["Someone Else"]);
+});
+
+test("espn: no lineup when it is not announced or not complete", () => {
+  const short = roster("4-2-3-1");
+  short.roster.shift();
+  for (const rosters of [undefined, [], [{ homeAway: "home" }], [short], [{ ...roster("4-2-3-1"), formation: undefined }]]) {
+    assert.strictEqual(espnLineup({ rosters }, "home", []), null);
+  }
 });
 
 test("espn: an empty or strange answer gives empty lists, not an error", () => {

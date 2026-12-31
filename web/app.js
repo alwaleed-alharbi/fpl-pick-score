@@ -1481,6 +1481,7 @@ async function defaultLiveGameweek() {
 // nextRefresh() in web/live.js says when to ask again: every minute during a game, else at the next kickoff.
 let liveTimer = null;
 let liveHtml = "";
+let liveUpdatedAt = null; // when the data on the page is from
 const LONGEST_WAIT = 24 * 60 * 60 * 1000; // look again at least once a day (browsers can't wait for very long)
 
 async function loadIntoLive(getPage, isUpdate = false) {
@@ -1500,11 +1501,18 @@ async function loadIntoLive(getPage, isUpdate = false) {
     const { html, games } = await getPage();
     if (location.hash !== here) return; // you left the page meanwhile
     if (!isUpdate || html !== liveHtml) view.innerHTML = html;
+    $("liveOld")?.remove(); // the data is new again
     liveHtml = html;
+    liveUpdatedAt = new Date();
     updateIn(nextRefresh(games, Date.now()));
   } catch (error) {
     if (location.hash !== here) return;
-    if (isUpdate) return updateIn(LIVE_REFRESH); // keep what is on the page and try again in a minute
+    if (isUpdate) {
+      // keep what is on the page, say that it is old, and try again in a minute
+      const time = liveUpdatedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      if (!$("liveOld")) view.insertAdjacentHTML("afterbegin", `<p class="live-old" id="liveOld" role="status">Can't update right now. This is from ${time}. Trying again every minute.</p>`);
+      return updateIn(LIVE_REFRESH);
+    }
     view.innerHTML = `<div class="notice" role="alert">${escapeHtml(error.message)} <button type="button" class="ghost" id="liveRetry">Try again</button></div>`;
     $("liveRetry").addEventListener("click", () => loadIntoLive(getPage));
   }

@@ -432,7 +432,7 @@ The **Live** page shows every game of a gameweek with the score and the scorers.
 - **Best player:** the highest bonus score in the game. This is not the official Man of the Match.
 - **My points:** with an imported team you see your points so far, and your players are marked in every game.
 
-The page updates by itself every minute while a game is on, waits for the next kickoff, and stops when no game is left. It does not ask for data while the tab is hidden.
+The page updates by itself every minute while a game is on, waits for the next kickoff, and stops when no game is left. It does not ask for data while the tab is hidden. If an update fails, the page keeps the last data and says what time it is from.
 
 **Limits**
 - FPL does not say in which minute a goal or card happened, and has no possession, shots or formations.

@@ -21,6 +21,7 @@ from news import collect_news  # noqa: E402
 from odds import fetch_odds  # noqa: E402
 from prices import build_prices  # noqa: E402
 from scoring import build_pick_scores  # noqa: E402
+from ticker import build_ticker  # noqa: E402
 from transform import load_duckdb  # noqa: E402
 
 
@@ -71,6 +72,11 @@ def main():
         build_prices.main()
     except Exception as error:
         print(f"Prices step skipped: {error}")
+    print("   + fixture ticker (optional too)...")
+    try:
+        build_ticker.main()
+    except Exception as error:
+        print(f"Ticker step skipped: {error}")
     print("Extra: saving FPL's ep_next for the backtest (optional)...")
     try:
         bootstrap = json.loads(Path(load_duckdb.latest_file("bootstrap_static")).read_text(encoding="utf-8"))

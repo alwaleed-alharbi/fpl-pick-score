@@ -1256,9 +1256,9 @@ function renderLeagues() {
 const HELPER_MEMORY = 5 * 60 * 1000;
 const helperAnswers = new Map(); // "league/123" -> { time, answer }
 
-async function askHelper(question) {
+async function askHelper(question, memory = HELPER_MEMORY) {
   const known = helperAnswers.get(question);
-  if (known && Date.now() - known.time < HELPER_MEMORY) return known.answer;
+  if (known && Date.now() - known.time < memory) return known.answer;
   let response;
   let answer = null;
   try {
@@ -1390,10 +1390,12 @@ function comparisonHtml({ both, onlyMine, onlyTheirs, captains }, me, rival) {
 // ---------- pages ----------
 function showPage() {
   // "#/leagues/751371/team/851185" -> page "leagues", league 751371, the team of manager 851185
-  const [, name, leagueId, , rivalId] = location.hash.split("/");
+  // "#/live/18" -> page "live", gameweek 18
+  const [, name, firstId, , secondId] = location.hash.split("/");
   const isId = (text) => /^\d{1,9}$/.test(text || "");
-  const page = ["leagues", "fixtures", "news", "prices", "compare"].includes(name) ? name : "team";
+  const page = ["live", "leagues", "fixtures", "news", "prices", "compare"].includes(name) ? name : "team";
   $("teamView").hidden = page !== "team";
+  $("liveView").hidden = page !== "live";
   $("leaguesView").hidden = page !== "leagues";
   $("fixturesView").hidden = page !== "fixtures";
   $("newsView").hidden = page !== "news";
@@ -1402,11 +1404,15 @@ function showPage() {
   $("navCompare").classList.toggle("active", page === "compare");
   $("navPrices").classList.toggle("active", page === "prices");
   $("navTeam").classList.toggle("active", page === "team");
+  $("navLive").classList.toggle("active", page === "live");
   $("navLeagues").classList.toggle("active", page === "leagues");
   $("navFixtures").classList.toggle("active", page === "fixtures");
   $("navNews").classList.toggle("active", page === "news");
   const teamName = imported && imported.team_name;
-  if (page === "leagues") {
+  if (page === "live") {
+    $("heroTitle").textContent = "Live";
+    $("heroText").textContent = "Scores and goals from every game of the gameweek.";
+  } else if (page === "leagues") {
     $("heroTitle").textContent = "Leagues";
     $("heroText").textContent = "Your rank in every league you play in.";
   } else if (page === "fixtures") {
@@ -1432,13 +1438,89 @@ function showPage() {
   }
   $("navTeam").textContent = teamName || "My Team";
   $("forgetTeam").hidden = !imported;
-  if (page === "leagues" && isId(leagueId) && isId(rivalId)) renderRival(leagueId, rivalId);
-  else if (page === "leagues" && isId(leagueId)) renderLeague(leagueId);
+  document.querySelector(".nav a.active").scrollIntoView({ block: "nearest", inline: "nearest" }); // the menu scrolls on a phone
+  if (page === "live") renderLive(isId(firstId) ? Number(firstId) : null);
+  if (page === "leagues" && isId(firstId) && isId(secondId)) renderRival(firstId, secondId);
+  else if (page === "leagues" && isId(firstId)) renderLeague(firstId);
   else if (page === "leagues") renderLeagues();
   if (page === "fixtures") renderFixtures();
   if (page === "news") renderNews();
   if (page === "prices") renderPrices();
   if (page === "compare") renderCompare();
+}
+
+// ---------- live page (issue #86) ----------
+// The rules (is a game live, who did what, bonus) are in web/live.js. The data comes from /api/live/<gameweek>.
+const LIVE_MEMORY = 30 * 1000; // the helper has new data every 30 seconds
+const askLive = (gameweek) => askHelper(`live/${gameweek}`, LIVE_MEMORY);
+const LAST_GAMEWEEK = 38;
+
+// The gameweek to open first: the next one when it starts within 2 days, otherwise the last one
+async function defaultLiveGameweek() {
+  const last = data.last_gameweek || 1;
+  if (last >= LAST_GAMEWEEK) return last;
+  const { games } = await askLive(last + 1);
+  const first = Math.min(...games.filter((game) => game.kickoff).map((game) => Date.parse(game.kickoff)));
+  return first - Date.now() < 2 * 24 * 60 * 60 * 1000 ? last + 1 : last;
+}
+
+async function renderLive(gameweek) {
+  const view = $("liveView");
+  const here = location.hash;
+  if (!view.innerHTML) view.innerHTML = `<div class="notice" role="status">Loading the games...</div>`;
+  try {
+    const shown = gameweek || (await defaultLiveGameweek());
+    const live = await askLive(shown);
+    if (location.hash === here) view.innerHTML = liveGamesHtml(live); // unless you left the page meanwhile
+  } catch (error) {
+    if (location.hash !== here) return;
+    view.innerHTML = `<div class="notice" role="alert">${escapeHtml(error.message)} <button type="button" class="ghost" id="liveRetry">Try again</button></div>`;
+    $("liveRetry").addEventListener("click", () => renderLive(gameweek));
+  }
+}
+
+function liveGamesHtml({ gameweek, games }) {
+  const link = (gw, text) => (gw >= 1 && gw <= LAST_GAMEWEEK ? `<a class="live-step" href="#/live/${gw}">${text}</a>` : `<span></span>`);
+  const dayOf = (game) => (game.kickoff
+    ? new Date(game.kickoff).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) : "No date yet");
+  // games that are on come first, then one group for each day
+  const groups = new Map();
+  const isOn = (game) => gameState(game) === "live";
+  for (const game of [...games.filter(isOn), ...games.filter((g) => !isOn(g))]) {
+    const title = isOn(game) ? "Live now" : dayOf(game);
+    groups.set(title, [...(groups.get(title) || []), game]);
+  }
+  const lists = [...groups].map(([title, list]) =>
+    `<section class="live-day"><h2>${title}</h2><div class="live-games">${list.map(liveGameHtml).join("")}</div></section>`).join("");
+  return `
+    <div class="live-head">${link(gameweek - 1, `‹ GW${gameweek - 1}`)}<strong>Gameweek ${gameweek}</strong>${link(gameweek + 1, `GW${gameweek + 1} ›`)}</div>
+    ${lists || `<div class="notice">There are no games in this gameweek yet.</div>`}`;
+}
+
+function liveGameHtml(game) {
+  const state = gameState(game);
+  const side = (name) => {
+    const team = teamsById[game[name].team_id];
+    return `<div class="live-team"><img src="${badgeUrl(team.team_code)}" alt=""><b>${escapeHtml(team.team_name)}</b></div>`;
+  };
+  const time = game.kickoff
+    ? new Date(game.kickoff).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "–";
+  const status = state === "live" ? `<span class="live-now">${game.minutes}'</span>` : state === "over" ? "Full time" : "Kickoff";
+  return `
+    <article class="live-game ${state}">
+      ${side("home")}
+      <div class="live-score"><strong>${state === "soon" ? time : `${game.home.score} – ${game.away.score}`}</strong><small>${status}</small></div>
+      ${side("away")}
+      ${scorersHtml(game, "home")}${scorersHtml(game, "away")}
+    </article>`;
+}
+
+// Who scored for one team. An own goal is listed under the team that got the goal.
+function scorersHtml(game, side) {
+  const other = side === "home" ? "away" : "home";
+  const list = (rows, note) => rows.map((row) =>
+    `<li>${escapeHtml(playersById[row.player_id]?.name ?? "Unknown player")}${note}${row.count > 1 ? ` ×${row.count}` : ""}</li>`).join("");
+  return `<ul class="live-scorers ${side}">${list(game.events.goals_scored[side], "")}${list(game.events.own_goals[other], " (own goal)")}</ul>`;
 }
 
 // ---------- fixtures page (issue #78) ----------

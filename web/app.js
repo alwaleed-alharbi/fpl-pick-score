@@ -226,6 +226,11 @@ const MAX_WEEK_TRANSFERS = 5; // enough for a first version, and keeps a week re
 // transfers are saved per gameweek number, so last week's plan never slides into this week
 let aheadPlan = readJson(PLAN_KEY, { startFree: 1, transfers: {} }); // { startFree, transfers: { 19: [{ out, in }] } }
 let aheadDraft = null; // the transfer you are choosing right now: { gw, out }
+let aheadSuggest = false; // are the suggestions open?
+let aheadIdeaTab = "one"; // which options are shown: "one" transfer or "two"
+let aheadPosition = "all"; // suggestions for every position, or only GKP, DEF, MID or FWD
+const SMALL_GAIN = 2; // xPts over the whole plan; below this, saving the transfer may be just as good
+const aheadOthersOpen = new Set(); // players whose "more" list is open
 const aheadOpen = new Set(); // gameweeks whose "Squad" list is open
 
 const aheadSquad = () => allSlots().map((s) => squad[s.id]).filter((id) => playersById[id]);
@@ -267,12 +272,15 @@ function renderPlanAhead() {
         ${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-ahead-free="${n}" class="${n === aheadPlan.startFree ? "active" : ""}" aria-pressed="${n === aheadPlan.startFree}">${n}</button>`).join("")}
       </div>
     </div>
+    <button type="button" class="swap" data-ahead-suggest="1" aria-expanded="${aheadSuggest}">${aheadSuggest ? "Hide suggestions" : "Suggest a plan"}</button>
+    ${aheadSuggest ? aheadSuggestHtml(aheadIdeas()) : ""}
     <div class="ahead-total" role="status">
       <div><strong>${plan.total.toFixed(1)}</strong><span>xPts in ${plan.weeks.length} gameweeks${hits ? `, after -${hits} for extra transfers` : ""}</span></div>
       ${planned ? `<div class="ahead-diff ${difference >= 0.05 ? "up" : difference <= -0.05 ? "down" : ""}">${signed(difference)} compared with no transfers</div>
       <button type="button" class="ghost" data-ahead-clear="1">Clear plan</button>` : ""}
     </div>
     <div class="ahead-weeks">${plan.weeks.map((week, i) => aheadWeekHtml(week, squadBefore(i))).join("")}</div>`;
+  if (aheadSuggest) $("aheadPositionPlace").append(aheadPositionMenu.root);
   const drafting = plan.weeks.findIndex((week) => aheadDraft && week.gw === aheadDraft.gw);
   if (drafting >= 0) placeAheadMenus(squadBefore(drafting), aheadPlan.transfers[aheadDraft.gw] || []);
 }
@@ -304,6 +312,115 @@ function aheadWeekHtml(week, before) {
     </article>`;
 }
 
+// The best options for the coming gameweek (suggestTransfers in web/plan.js): { one: [...], two: [...] }
+function aheadIdeas() {
+  const candidates = data.players
+    .filter((p) => (p.minutes || 0) >= MIN_MINUTES_FOR_SUGGESTION && p.availability > 0)
+    .map((p) => p.player_id);
+  return suggestTransfers({
+    squad: aheadSquad(), candidates, startFree: aheadPlan.startFree, gameweeks: planGameweeks(),
+    playersById, budget: planBudget(), xptsOf: xptsInGameweek, isEasier: hasEasierGames, position: aheadPosition,
+  });
+}
+
+// Average difficulty of a player's games in the planned gameweeks (1 easy to 5 hard, FPL's own rating)
+function planDifficulty(id) {
+  const gameweeks = planGameweeks();
+  const games = teamsById[playersById[id].team_id].fixtures.filter((f) => gameweeks.includes(f.gw));
+  return games.length ? games.reduce((sum, f) => sum + f.diff, 0) / games.length : 5; // no game at all is the worst
+}
+const hasEasierGames = (outId, inId) => planDifficulty(inId) < planDifficulty(outId);
+
+// Two tabs (1 or 2 transfers), each with a ranked list: one suggestion for each player you could sell.
+function aheadSuggestHtml(ideas) {
+  const gw = nextGameweek();
+  const lastGw = planGameweeks().at(-1);
+  const options = ideas[aheadIdeaTab];
+  const tab = (key, label) => {
+    const best = ideas[key][0];
+    return `<button type="button" data-ahead-tab="${key}" class="${key === aheadIdeaTab ? "active" : ""}" aria-pressed="${key === aheadIdeaTab}">${label}${best ? ` · best +${best.gain.toFixed(1)}` : ""}</button>`;
+  };
+  const kind = aheadPosition === "all" ? "" : `${AHEAD_POSITIONS[aheadPosition].one} `;
+  const empty = aheadIdeaTab === "one"
+    ? `No ${kind || "single "}transfer you can afford adds points to your best 11.${kind ? "" : " Save your free transfer."}`
+    : `No pair of ${kind}transfers ${transferCosts([2], aheadPlan.startFree)[0].cost ? "earns back what it costs" : "adds points to your best 11"}.`;
+  const suggested = new Set(ideas.one.map((idea) => idea.transfers[0].out));
+  const keep = aheadSquad()
+    .filter((id) => !suggested.has(id) && (aheadPosition === "all" || playersById[id].position === aheadPosition))
+    .map((id) => escapeHtml(playersById[id].name));
+  const keepNote = aheadIdeaTab === "one" && options.length && keep.length
+    ? `<p class="plan-note"><strong>No swap for:</strong> ${keep.join(", ")}. Nobody you can afford would add points to your best 11 in their place.</p>` : "";
+  return `
+    <div class="ahead-ideas">
+      <div class="ahead-filter">
+        <div class="plan-window" role="group" aria-label="How many transfers">${tab("one", "1 transfer")}${tab("two", "2 transfers")}</div>
+        <div id="aheadPositionPlace"></div>
+      </div>
+      ${options.length ? `<ol>${options.map((idea, i) => aheadIdeaHtml(idea, String(i), gw, lastGw)).join("")}</ol>` : `<div class="none">${empty}</div>`}
+      ${keepNote}
+      <p class="plan-note">One suggestion for each player out. The new player is expected to score more and, when possible, has easier games. Big number: xPts added to your best 11 from GW${gw} to GW${lastGw}, after any points cost. All transfers are made in GW${gw}, from the squad above. In the coloured boxes, green is an easy game and red a hard one; H is a home game and A is away. These are predictions: when two options are close, choose the player you trust more and check the news.${options.length && options[0].gain < SMALL_GAIN ? " <strong>These gains are small, so saving your transfer may be just as good.</strong>" : ""}</p>
+    </div>`;
+}
+
+// One option: the swaps with their next games, the numbers to compare, and a button to try it.
+// place: where the option is in the list, "3" or, for another replacement of that player, "3.1"
+function aheadIdeaHtml(idea, place, gw, lastGw) {
+  const playerHtml = (id, out) => {
+    const p = playersById[id];
+    const team = teamsById[p.team_id];
+    return `<span class="ahead-idea-player ${out ? "out" : ""}"><img src="${shirtUrl(team.team_code)}" alt="">
+      <span><b>${escapeHtml(p.name)}</b><small><img src="${badgeUrl(team.team_code)}" alt="">${team.team_short} · £${p.price.toFixed(1)}m</small></span></span>`;
+  };
+  const planXpts = (id) => planGameweeks().reduce((sum, week) => sum + xptsInGameweek(id, week), 0).toFixed(1);
+  const swapHtml = (t) => `
+    <div class="ahead-swap">
+      ${playerHtml(t.out, true)}<span class="plan-arrow" aria-label="to">→</span>${playerHtml(t.in)}
+      ${gameStripHtml(t.out)}<span></span>${gameStripHtml(t.in)}
+      <small class="ahead-why"><span>${planXpts(t.out)} → <b>${planXpts(t.in)} xPts</b></span>
+        <span class="${t.easier ? "easier" : ""}">${t.easier ? "✓ Easier games" : "Games not easier"} (difficulty ${planDifficulty(t.out).toFixed(1)} → ${planDifficulty(t.in).toFixed(1)})</span></small>
+    </div>`;
+  const withIdea = runPlan({ [gw]: idea.transfers }).weeks[0];
+  const firstWeek = withIdea.net - runPlan({}).weeks[0].net; // the points cost is paid in the first week
+  const left = planBudget() - squadCost(withIdea.squad, playersById);
+  const others = idea.others || [];
+  return `
+    <li class="ahead-idea ${place === "0" ? "best" : ""}">
+      <span class="ahead-rank">${place.includes(".") ? "" : Number(place) + 1}</span>
+      <div class="ahead-swaps">${idea.transfers.map(swapHtml).join("")}</div>
+      <div class="ahead-idea-facts"><span>GW${gw} only: <b>${signed(firstWeek)}</b></span><span>Money left: <b>£${Math.max(left, 0).toFixed(1)}m</b></span>${idea.cost ? `<span>Cost: <b>-${idea.cost}</b> (already taken off)</span>` : ""}</div>
+      <span class="plan-gain" title="xPts added by GW${lastGw}">+${idea.gain.toFixed(1)}</span>
+      <button type="button" class="ghost" data-ahead-use="${place}">Use this plan</button>
+      ${others.length ? `
+      <details class="ahead-others" ${aheadOthersOpen.has(idea.transfers[0].out) ? "open" : ""} data-out="${idea.transfers[0].out}">
+        <summary>${others.length} more for ${escapeHtml(playersById[idea.transfers[0].out].name)}</summary>
+        <ol>${others.map((other, i) => aheadIdeaHtml(other, `${place}.${i}`, gw, lastGw)).join("")}</ol>
+      </details>` : ""}
+    </li>`;
+}
+
+// A player's games in the planned gameweeks as small coloured boxes, same colours as the Fixtures page.
+// H = at home, A = away.
+function gameStripHtml(id) {
+  const { fixtures } = teamsById[playersById[id].team_id];
+  return `<span class="game-strip">${gamesByGameweek(fixtures, planGameweeks()).map((games, i) => games.map((game) => {
+    const opponent = teamsById[game.opp];
+    const label = `GW${planGameweeks()[i]}: ${opponent.team_name} ${game.home ? "at home" : "away"}, ${LEVEL_NAMES[game.diff]}`;
+    return `<i class="level-${game.diff}" title="${escapeHtml(label)}">${opponent.team_short}<small>${game.home ? "H" : "A"}</small></i>`;
+  }).join("") || `<i title="GW${planGameweeks()[i]}: no game">–</i>`).join("")}</span>`;
+}
+
+function useAheadIdea(place) {
+  const planned = Object.values(aheadPlan.transfers).some((list) => list.length);
+  if (planned && !confirm("Replace the transfers you already planned?")) return;
+  const [index, other] = place.split(".");
+  const idea = aheadIdeas()[aheadIdeaTab][index];
+  const { transfers } = other === undefined ? idea : idea.others[other];
+  aheadPlan.transfers = { [nextGameweek()]: transfers.map((t) => ({ out: t.out, in: t.in })) };
+  aheadDraft = null;
+  savePlan(); // the list stays open, so you can try another option
+  $("planAhead").querySelector(`[data-ahead-use="${place}"]`).focus();
+}
+
 // Two menus: who goes out, then who comes in. They are the app's own dropdown (createMenu), made once
 // and moved into the open week each time the section is redrawn.
 function newAheadMenu(id, label, onChange) {
@@ -314,6 +431,21 @@ function newAheadMenu(id, label, onChange) {
 }
 const aheadOutMenu = newAheadMenu("aheadOutMenu", "Player out", () => chooseAheadOut(Number(aheadOutMenu.menu.value) || null));
 const aheadInMenu = newAheadMenu("aheadInMenu", "Player in", () => chooseAheadIn(Number(aheadInMenu.menu.value) || null));
+
+// Which position do you want suggestions for?
+const AHEAD_POSITIONS = {
+  all: { many: "All positions" },
+  GKP: { many: "GK · Goalkeepers", one: "goalkeeper" },
+  DEF: { many: "DEF · Defenders", one: "defender" },
+  MID: { many: "MID · Midfielders", one: "midfielder" },
+  FWD: { many: "ATT · Attackers", one: "attacker" },
+};
+const aheadPositionMenu = newAheadMenu("aheadPositionMenu", "Position", () => {
+  aheadPosition = aheadPositionMenu.menu.value;
+  renderPlanAhead();
+  aheadPositionMenu.root.querySelector("button").focus();
+});
+aheadPositionMenu.menu.setOptions(Object.entries(AHEAD_POSITIONS).map(([value, { many }]) => ({ value, text: many })));
 
 function aheadDraftHtml(gw, before) {
   if (!before.includes(aheadDraft.out)) aheadDraft.out = null; // an earlier week changed and he is gone
@@ -389,8 +521,18 @@ function aheadSquadHtml(week) {
 function onAheadClick(event) {
   const button = event.target.closest("button");
   if (!button) return;
-  const { aheadFree, aheadAdd, aheadRemove, aheadClear, aheadCancel, gw } = button.dataset;
-  if (aheadFree) {
+  const { aheadFree, aheadAdd, aheadRemove, aheadClear, aheadCancel, aheadSuggest: suggestClicked, aheadUse, aheadTab, gw } = button.dataset;
+  if (suggestClicked) {
+    aheadSuggest = !aheadSuggest;
+    renderPlanAhead();
+    $("planAhead").querySelector("[data-ahead-suggest]").focus();
+  } else if (aheadUse) {
+    useAheadIdea(aheadUse);
+  } else if (aheadTab) {
+    aheadIdeaTab = aheadTab;
+    renderPlanAhead();
+    $("planAhead").querySelector(`[data-ahead-tab="${aheadTab}"]`).focus();
+  } else if (aheadFree) {
     aheadPlan.startFree = Number(aheadFree);
     savePlan();
     $("planAhead").querySelector(`[data-ahead-free="${aheadFree}"]`).focus(); // keep keyboard focus
@@ -1773,9 +1915,11 @@ function setupEvents() {
     if (mention) openPlayerInfo(Number(mention.dataset.newsPlayer), null);
   });
   $("planAhead").addEventListener("click", onAheadClick);
-  $("planAhead").addEventListener("toggle", (event) => { // remember which squads are open
-    if (event.target.open) aheadOpen.add(Number(event.target.dataset.gw));
-    else aheadOpen.delete(Number(event.target.dataset.gw));
+  $("planAhead").addEventListener("toggle", (event) => { // remember which lists are open
+    const { gw, out } = event.target.dataset;
+    const [openList, key] = out ? [aheadOthersOpen, Number(out)] : [aheadOpen, Number(gw)];
+    if (event.target.open) openList.add(key);
+    else openList.delete(key);
   }, true);
   plannerElement.addEventListener("click", (event) => {
     const windowButton = event.target.closest("[data-plan-window]");

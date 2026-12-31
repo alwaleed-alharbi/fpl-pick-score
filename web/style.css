@@ -759,3 +759,46 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 .ahead-week summary { cursor: pointer; font-weight: 700; color: var(--brand); padding: 6px 0; }
 .ahead-squad > div { margin-top: 8px; }
 .ahead-squad b { font-size: 0.72rem; color: var(--muted); }
+.ahead-ideas { margin-bottom: 12px; }
+.ahead-filter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; }
+.ahead-filter .plan-window { margin: 0; }
+#aheadPositionPlace { display: flex; flex: 0 1 240px; }
+.ahead-ideas ol { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
+.ahead-idea {
+  display: grid; grid-template-columns: 24px minmax(0, 1.5fr) minmax(0, 1fr) auto auto; align-items: center; gap: 6px 14px;
+  border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px;
+}
+.ahead-idea.best { border: 2px solid var(--brand-3); }
+.ahead-rank { font-family: var(--font-display); font-size: 1.4rem; font-weight: 800; color: var(--muted); }
+.ahead-swap { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 3px 0; }
+.ahead-idea-player { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.9rem; line-height: 1.25; }
+.ahead-idea-player > img { flex: none; width: 28px; height: 32px; object-fit: contain; }
+.ahead-idea-player > span { min-width: 0; }
+.ahead-idea-player b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ahead-idea-player small { display: flex; align-items: center; gap: 4px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.ahead-idea-player small img { width: 14px; height: 14px; object-fit: contain; }
+.game-strip { display: flex; gap: 2px; min-width: 0; }
+.game-strip i { flex: 0 1 34px; min-width: 0; padding: 2px 0; border-radius: 4px; background: var(--bg); text-align: center; font-size: 0.64rem; font-style: normal; font-weight: 700; overflow: hidden; }
+.game-strip small { display: block; font-size: 0.56rem; font-weight: 600; line-height: 1.1; opacity: 0.85; }
+.game-strip .level-1 { background: #147a47; } .game-strip .level-2 { background: #a9e0bf; } .game-strip .level-3 { background: #e3e8e3; }
+.game-strip .level-4 { background: #f5b5af; } .game-strip .level-5 { background: #b3312c; }
+.ahead-swap + .ahead-swap { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.ahead-others { grid-column: 1 / -1; font-size: 0.85rem; }
+.ahead-others summary { cursor: pointer; font-weight: 700; color: var(--brand); padding: 6px 0; }
+.ahead-ideas .ahead-others ol { margin: 4px 0 0; }
+.ahead-why { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 14px; color: var(--muted); font-size: 0.78rem; }
+.ahead-why b { color: var(--ink); }
+.ahead-why .easier { color: #14633b; font-weight: 700; }
+.ahead-idea-player.out b { color: #b3312c; }
+.ahead-idea-facts { display: flex; flex-direction: column; font-size: 0.8rem; color: var(--muted); }
+.ahead-idea-facts b { color: var(--ink); }
+@media (max-width: 760px) {
+  /* phone: rank and gain on top, then the swaps, then the facts and the button */
+  .ahead-idea { grid-template-columns: 1fr auto; }
+  .ahead-idea .plan-gain { grid-row: 1; grid-column: 2; justify-self: end; }
+  .ahead-swaps { grid-column: 1 / -1; }
+  .ahead-others .ahead-idea { padding: 10px 6px; }
+  .ahead-others .ahead-swap { gap: 4px; }
+  .game-strip i { font-size: 0.6rem; }
+}
+[data-ahead-suggest] { margin-bottom: 12px; }

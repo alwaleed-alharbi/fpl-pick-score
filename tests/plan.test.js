@@ -1,7 +1,7 @@
 // Tests for the "Plan ahead" rules (web/plan.js). Run with: node --test tests/*.test.js
 const test = require("node:test");
 const assert = require("node:assert");
-const { transferCosts, applyTransfers, squadsByWeek, bestEleven, evaluatePlan } = require("../web/plan.js");
+const { transferCosts, applyTransfers, squadsByWeek, bestEleven, evaluatePlan, suggestTransfers } = require("../web/plan.js");
 
 const column = (rows, name) => rows.map((row) => row[name]);
 
@@ -160,4 +160,128 @@ test("plan: a refused transfer costs nothing and does not use a free transfer", 
   assert.match(plan.weeks[0].reason, /can't replace/);
   assert.strictEqual(plan.weeks[0].cost, 0);
   assert.strictEqual(plan.weeks[1].free, 2);
+});
+
+// ---------- suggest a plan ----------
+// Extra players who could come in. Everyone in the squad scores 2 a week and costs 5.
+const market = {
+  ...squadPlayers,
+  41: player("Good mid", "MID", 41, 5), 42: player("Great mid", "MID", 42, 8), 43: player("Good fwd", "FWD", 43, 5),
+  44: player("Cheap def", "DEF", 44, 2),
+};
+const suggest = (scores, options = {}) => suggestTransfers({
+  squad: fullSquad, candidates: [41, 42, 43, 44], startFree: 1, gameweeks: [19, 20], playersById: market, budget: 75,
+  xptsOf: points(scores), isEasier: () => true, ...options,
+});
+const buys = (idea) => idea.transfers.map((t) => t.in).sort();
+const sells = (idea) => idea.transfers.map((t) => t.out).sort();
+
+test("plan: every player gets at most one suggestion, the best one first", () => {
+  const { one } = suggest({ 41: 4, 42: 3, 43: 5 }, { budget: 99 });
+  const sold = one.map((option) => option.transfers[0].out);
+  assert.strictEqual(new Set(sold).size, sold.length); // nobody is listed twice
+  assert.deepStrictEqual(sold.slice().sort(), [21, 22, 23, 24, 25, 31, 32, 33]); // all midfielders and forwards
+  assert.deepStrictEqual(buys(one[0]), [43]);
+  assert.strictEqual(one[0].gain, 6); // (5 - 2) x 2 weeks
+  assert.ok(one.filter((option) => sells(option)[0] < 30).every((option) => buys(option)[0] === 41)); // 41 beats 42
+});
+
+test("plan: the new player must be expected to score more than the one he replaces", () => {
+  const { one } = suggest({ 41: 4, 21: 5 });
+  assert.ok(!one.some((option) => sells(option)[0] === 21)); // 21 already scores more than 41
+  assert.ok(one.some((option) => sells(option)[0] === 22));
+});
+
+test("plan: a player with easier games is chosen first, even if another scores a bit more", () => {
+  const isEasier = (out, id) => id === 42;
+  const { one } = suggest({ 41: 5, 42: 4 }, { budget: 99, isEasier });
+  assert.deepStrictEqual(one[0].transfers[0].in, 42);
+  assert.strictEqual(one[0].transfers[0].easier, true);
+});
+
+test("plan: when nobody with easier games fits, the best other player is shown and marked", () => {
+  const isEasier = (out, id) => id === 42; // costs too much
+  const { one } = suggest({ 41: 4, 42: 6 }, { isEasier });
+  assert.deepStrictEqual([one[0].transfers[0].in, one[0].transfers[0].easier], [41, false]);
+});
+
+test("plan: each player also gets up to 2 other replacements to compare, all of them legal", () => {
+  const { one } = suggest({ 41: 4, 42: 5 }, { budget: 99 });
+  assert.deepStrictEqual([buys(one[0]), one[0].others.map(buys)], [[42], [[41]]]);
+  const [cheap] = suggest({ 41: 4, 42: 5 }).one; // now 42 is too expensive
+  assert.deepStrictEqual([buys(cheap), cheap.others], [[41], []]);
+});
+
+test("plan: a second transfer above your free ones has its 4 points taken off", () => {
+  const [best] = suggest({ 41: 4, 43: 5 }).two;
+  assert.deepStrictEqual(buys(best), [41, 43]);
+  assert.strictEqual(best.cost, 4);
+  assert.strictEqual(best.gain, 6); // 6 + 4 - 4
+  assert.strictEqual(suggest({ 41: 4, 43: 5 }, { startFree: 2 }).two[0].gain, 10);
+});
+
+test("plan: a pair that does not earn back its 4 points is not suggested", () => {
+  assert.deepStrictEqual(suggest({ 41: 3, 43: 2.5 }).two, []); // +2 and +1 over two weeks
+});
+
+test("plan: a cheaper player can pay for a great one you could not afford alone", () => {
+  const { one, two } = suggest({ 42: 9, 44: 2.5 }); // 42 costs 3 more than we have, 44 saves 3
+  assert.ok(!one.some((option) => buys(option)[0] === 42));
+  assert.deepStrictEqual(buys(two[0]), [42, 44]);
+});
+
+test("plan: a player who would only sit on the bench is not worth a transfer", () => {
+  assert.deepStrictEqual(suggest({ 41: 2, 43: 1 }), { one: [], two: [] });
+});
+
+test("plan: a player is sold in one pair only", () => {
+  const { two } = suggest({ 41: 6, 42: 6, 43: 6, 44: 6 }, { startFree: 2, budget: 99 });
+  const sold = two.flatMap(sells);
+  assert.ok(two.length > 1);
+  assert.strictEqual(new Set(sold).size, sold.length);
+  assert.strictEqual(suggest({ 41: 6, 42: 6, 43: 6, 44: 6 }, { startFree: 2, budget: 99, pairCount: 1 }).two.length, 1);
+});
+
+test("plan: the gain is the same as putting the option in the plan", () => {
+  const scores = { 41: 4, 42: 6, 43: 5, 44: 3 };
+  const plan = (first) => evaluatePlan({
+    squad: fullSquad, weeks: [first, []], startFree: 1, gameweeks: [19, 20], playersById: market, budget: 75, xptsOf: points(scores),
+  }).total;
+  const { one, two } = suggest(scores);
+  assert.ok(one.length && two.length);
+  for (const option of [...one, ...two]) {
+    assert.ok(Math.abs(plan(option.transfers) - plan([]) - option.gain) < 1e-9);
+  }
+});
+
+test("plan: the first pair is the true best one (checked by trying every pair)", () => {
+  const scores = { 41: 4, 42: 6, 43: 5, 44: 3, 21: 1, 31: 0, 11: 1 };
+  const setup = { squad: fullSquad, startFree: 2, gameweeks: [19, 20], playersById: market, budget: 76, xptsOf: points(scores) };
+  const total = (first) => evaluatePlan({ ...setup, weeks: [first, []] });
+  const swaps = fullSquad.flatMap((out) => [41, 42, 43, 44]
+    .filter((id) => market[id].position === market[out].position && points(scores)(id) > points(scores)(out))
+    .map((id) => ({ out, in: id })));
+  let best = 0;
+  for (const a of swaps) {
+    for (const b of swaps) {
+      const plan = total([a, b]);
+      if (!plan.weeks[0].reason) best = Math.max(best, plan.total - total([]).total);
+    }
+  }
+  assert.ok(best > 0);
+  assert.strictEqual(suggest(scores, { startFree: 2, budget: 76 }).two[0].gain, best);
+});
+
+test("plan: choosing a position gives suggestions for that position only, in pairs too", () => {
+  const scores = { 41: 4, 42: 4, 43: 9, 44: 3 };
+  const setup = { startFree: 2, budget: 99 };
+  const positionsSold = (options) => [...new Set(options.flatMap(sells).map((id) => market[id].position))];
+  const mids = suggest(scores, { ...setup, position: "MID" });
+  assert.deepStrictEqual([positionsSold(mids.one), positionsSold(mids.two)], [["MID"], ["MID"]]);
+  assert.deepStrictEqual(buys(mids.two[0]), [41, 42]);
+  assert.strictEqual(suggest(scores, setup).one.length, 13); // all: 5 DEF + 5 MID + 3 FWD
+});
+
+test("plan: a position where nobody better can come in gives an empty list", () => {
+  assert.deepStrictEqual(suggest({ 41: 4 }, { position: "GKP" }), { one: [], two: [] });
 });

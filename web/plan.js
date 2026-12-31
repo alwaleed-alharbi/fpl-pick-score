@@ -116,8 +116,99 @@ function evaluatePlan({ squad, weeks, startFree, gameweeks, playersById, budget,
   return { weeks: rows, total: rows.reduce((sum, week) => sum + week.net, 0) };
 }
 
+// ---------- suggest a plan ----------
+// Transfers to make THIS week, one suggestion for each player you could sell, so you can compare them.
+// Ranked by the total xPts of your best 11 over all the gameweeks, minus 4 points for each extra transfer.
+//
+// The player coming in must fit your squad (position, budget, 3 per club) and be expected to score more
+// than the player going out. He should also have easier games: isEasier(outId, inId) -> true or false.
+// If nobody with easier games fits, we take the best of the others and mark the swap `easier: false`.
+//
+// position: "all", or only sell players of one position ("GKP", "DEF", "MID", "FWD"), in pairs too;
+// candidates: ids of the players you could buy; pairCount: how many pairs at most;
+// the other fields are the same as in evaluatePlan.
+// Returns { one: [...], two: [...] }, best first, each option { transfers: [{ out, in, easier }], cost, gain }.
+//   one: the best swap for each player, with up to 2 more in `others`     two: pairs of swaps; a player is sold in one pair only
+// Options that add nothing to your best 11 are left out.
+function suggestTransfers({
+  squad, candidates, startFree, gameweeks, playersById, budget, xptsOf, isEasier, position = "all", pairCount = 5,
+}) {
+  const points = {}; // { playerId: [xPts of each week] }, worked out once
+  for (const id of [...squad, ...candidates]) points[id] = gameweeks.map((gw) => xptsOf(id, gw));
+  const sum = (values) => values.reduce((a, b) => a + b, 0);
+  const total = (ids) => sum(gameweeks.map((_, week) =>
+    bestEleven(ids, playersById, (id) => points[id][week])?.xpts ?? 0));
+  const withSwaps = (swaps) => squad.map((id) => swaps.find((swap) => swap.out === id)?.in ?? id);
+  const isLegal = (swaps) => applyTransfers(squad, swaps, playersById, budget).ok;
+  const base = total(squad);
+  const option = (transfers, gain) => {
+    const { cost } = transferCosts([transfers.length], startFree)[0];
+    return { transfers, cost, gain: gain - cost };
+  };
+  const isUseful = ({ gain }) => gain > 0.05; // anything smaller shows as +0.0
+
+  const owned = new Set(squad);
+  const one = [];
+  const pairSwaps = [];
+  for (const out of squad) {
+    if (position !== "all" && playersById[out].position !== position) continue;
+    const swaps = candidates
+      .filter((id) => !owned.has(id) && playersById[id].position === playersById[out].position)
+      .filter((id) => sum(points[id]) > sum(points[out]))
+      .map((id) => {
+        const swap = { out, in: id, easier: isEasier(out, id) };
+        // the most this swap can ever add: his extra xPts in the weeks he is better
+        const limit = sum(points[id].map((value, week) => Math.max(value - points[out][week], 0)));
+        return { swap, limit, gain: total(withSwaps([swap])) - base };
+      })
+      .sort((a, b) => b.gain - a.gain);
+    const easier = swaps.filter((s) => s.swap.easier);
+    // easier games first, then the rest; the first 3 that fit the squad and add points
+    const [best, ...others] = [...easier, ...swaps.filter((s) => !s.swap.easier)]
+      .filter((s) => isUseful(option([s.swap], s.gain)) && isLegal([s.swap]))
+      .slice(0, 3)
+      .map((s) => option([s.swap], s.gain));
+    if (best) one.push({ ...best, others });
+    pairSwaps.push(...(easier.length ? easier : swaps));
+  }
+
+  // The best pair first, then the best pair that sells two other players, and so on.
+  pairSwaps.sort((a, b) => b.gain - a.gain);
+  const two = [];
+  const sold = new Set();
+  while (two.length < pairCount) {
+    const best = bestPair(pairSwaps.filter((s) => !sold.has(s.swap.out)));
+    if (!best || !isUseful(option(best.pair, best.gain))) break;
+    two.push(option(best.pair, best.gain));
+    best.pair.forEach((swap) => sold.add(swap.out));
+  }
+  return { one: one.sort((a, b) => b.gain - a.gain), two };
+
+  // There can be very many pairs, too many to try one by one. A pair can never add more than the gain of
+  // one swap plus the `limit` of the other. If that is not above the best pair so far, we skip it,
+  // and the answer is still exact.
+  function bestPair(swaps) {
+    let best = null;
+    const toBeat = () => best?.gain ?? 0;
+    const highestLimit = Math.max(0, ...swaps.map((s) => s.limit));
+    for (let i = 0; i < swaps.length && swaps[i].gain + highestLimit > toBeat(); i++) {
+      for (let j = i + 1; j < swaps.length; j++) {
+        const [a, b] = [swaps[i], swaps[j]];
+        if (Math.min(a.gain + b.limit, b.gain + a.limit) <= toBeat()) continue;
+        if (a.swap.out === b.swap.out || a.swap.in === b.swap.in) continue;
+        const pair = [a.swap, b.swap];
+        if (!isLegal(pair)) continue;
+        const gain = total(withSwaps(pair)) - base;
+        if (gain > toBeat()) best = { pair, gain };
+      }
+    }
+    return best;
+  }
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     MAX_FREE_TRANSFERS, HIT_COST, transferCosts, applyTransfers, squadCost, squadsByWeek, bestEleven, evaluatePlan,
+    suggestTransfers,
   };
 }

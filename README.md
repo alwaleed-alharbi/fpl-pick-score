@@ -12,7 +12,7 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 2. **Transform:** clean it into SQL tables (DuckDB locally, Databricks later)
 3. **Score:** calculate a Pick Score weighted differently for GKP, DEF, MID and FWD
 4. **News:** collect press conferences, injury updates and leaks from open sources and label how reliable each one is
-5. **Display:** a website with your team on a pitch, player cards, a Compare page, a Fixtures page, transfer planner, a 5-gameweek "Plan ahead" view, league tables with your rivals' teams, and a News page
+5. **Display:** a website with your team on a pitch, player cards, a Compare page, a Fixtures page, a Live page for the games, transfer planner, a 5-gameweek "Plan ahead" view, league tables with your rivals' teams, and a News page
 
 ## Project structure
 | Folder | Purpose |
@@ -421,6 +421,27 @@ On the **Leagues** page, click a league to see its table, then click a manager t
 
 The comparison rules are in `web/rival.js` (tested in `tests/rival.test.js`). The data comes through the helper: `src/server/serve.py` on your computer, `worker/team-api.js` on Cloudflare.
 
+## How the Live page works (issue #86)
+
+The **Live** page shows every game of a gameweek with the score and the scorers. Click a game to open it.
+
+- **Scoreboard:** score, minute and scorers, in the colours of both clubs.
+- **What happened:** goals, own goals, assists, penalties, cards and saves for both teams.
+- **Lineups:** the 11 starters by position, who went off and when, and who came on. Every player has his FPL points.
+- **Bonus points so far:** FPL adds the bonus after the game. Before that we work it out from the bonus score (BPS): the best 3 players get 3, 2 and 1, and equal players get the same.
+- **Best player:** the highest bonus score in the game. This is not the official Man of the Match.
+- **My points:** with an imported team you see your points so far, and your players are marked in every game.
+
+The page updates by itself every minute while a game is on, waits for the next kickoff, and stops when no game is left. It does not ask for data while the tab is hidden.
+
+**Limits**
+- FPL does not say in which minute a goal or card happened, and has no possession, shots or formations.
+- Lineups show when the game starts, not before.
+- Automatic substitutions and the change to the vice-captain are counted when FPL makes them, after the gameweek.
+- In old gameweeks, players who have changed club since then are missing from the lineup.
+
+The rules are in `web/live.js` (tested in `tests/live.test.js`). The data comes through the helper: `/api/live/<gameweek>`.
+
 ## How the Price Changes page works
 
 FPL's real price algorithm is secret, so this page is a **prediction**, not a fact. `src/prices/build_prices.py` reads the official FPL data (net transfers this gameweek, ownership, price) and ranks players by net transfers as a share of all managers. Strong one-sided pressure is labelled **Likely**; a weaker signal is **Unverified**. Players owned by under 0.5% of managers or unavailable are skipped. It runs in the daily refresh and can be run alone with `python src/prices/build_prices.py`.
@@ -457,7 +478,7 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ Milestone 1: repo setup and raw FPL API ingestion
 - ✅ Milestone 2: cleaned DuckDB tables
 - ✅ Milestone 3: position-aware Pick Score, with automated tests
-- ✅ Website: team on a pitch, player cards, compare and swap, captain picks, transfer planner (expected-points xPts model, 1/3/5-game window), FPL team import, league tables and rivals' teams
+- ✅ Website: team on a pitch, player cards, compare and swap, captain picks, transfer planner (expected-points xPts model, 1/3/5-game window), FPL team import, league tables, rivals' teams and live games
 - ✅ Pick Score v2: form, fixtures, creativity and defence
 - ✅ Daily auto-refresh with GitHub Actions
 - ✅ Your team name replaces "My Team" after import, and your team is remembered in the browser (with a "Forget my team" button)

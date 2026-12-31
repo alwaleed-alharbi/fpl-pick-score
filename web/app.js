@@ -1212,17 +1212,19 @@ function movement(rank, lastRank) {
   return `<span class="move same">=</span>`;
 }
 
-function leagueGroup(title, leagues) {
+// canOpen: classic leagues are links to their table; head-to-head tables are not supported yet
+function leagueGroup(title, leagues, canOpen = true) {
   if (!leagues.length) return "";
   const cards = leagues
-    .map(
-      (league) => `
-      <div class="league-card">
-        <div class="league-name">${escapeHtml(league.name)}</div>
-        <div class="league-rank">${league.rank ? league.rank.toLocaleString() : "–"}</div>
-        ${movement(league.rank, league.last_rank)}
-      </div>`
-    )
+    .map((league) => {
+      const content = `
+        <span class="league-name">${escapeHtml(league.name)}</span>
+        <span class="league-rank">${league.rank ? league.rank.toLocaleString() : "–"}</span>
+        ${movement(league.rank, league.last_rank)}`;
+      return canOpen
+        ? `<a class="league-card" href="#/leagues/${league.id}">${content}<span class="league-open" aria-hidden="true">›</span></a>`
+        : `<div class="league-card">${content}</div>`;
+    })
     .join("");
   return `<div class="league-group"><h2>${title}</h2>${cards}</div>`;
 }
@@ -1245,12 +1247,72 @@ function renderLeagues() {
     </div>
     ${leagueGroup("Private leagues", privateLeagues)}
     ${leagueGroup("Public leagues", publicLeagues)}
-    ${leagueGroup("Head-to-head leagues", imported.leagues.h2h)}`;
+    ${leagueGroup("Head-to-head leagues", imported.leagues.h2h, false)}`;
+}
+
+// ---------- one league's table (issue #84) ----------
+// Ask the helper (src/server/serve.py or worker/team-api.js) and remember the answer for 5 minutes,
+// so going back and forth does not ask FPL again. Nothing is saved after you close the page.
+const HELPER_MEMORY = 5 * 60 * 1000;
+const helperAnswers = new Map(); // "league/123" -> { time, answer }
+
+async function askHelper(question) {
+  const known = helperAnswers.get(question);
+  if (known && Date.now() - known.time < HELPER_MEMORY) return known.answer;
+  let response;
+  let answer = null;
+  try {
+    response = await fetch(`${window.TEAM_API_BASE || ""}/api/${question}`, { cache: "no-store" });
+    answer = await response.json();
+  } catch (error) {
+    throw new Error("Could not reach the helper. Check your internet and try again.");
+  }
+  if (!response.ok || answer.error) throw new Error(answer.error || "The helper did not answer. Try again in a minute.");
+  helperAnswers.set(question, { time: Date.now(), answer });
+  return answer;
+}
+
+async function renderLeague(leagueId) {
+  const view = $("leaguesView");
+  const here = location.hash;
+  const back = `<a class="back-link" href="#/leagues">‹ All my leagues</a>`;
+  view.innerHTML = `${back}<div class="notice" role="status">Loading the league...</div>`;
+  try {
+    const league = await askHelper(`league/${leagueId}`);
+    if (location.hash === here) view.innerHTML = back + leagueTableHtml(league); // unless you left the page meanwhile
+  } catch (error) {
+    if (location.hash !== here) return;
+    view.innerHTML = `${back}<div class="notice" role="alert">${escapeHtml(error.message)} <button type="button" class="ghost" id="leagueRetry">Try again</button></div>`;
+    $("leagueRetry").addEventListener("click", () => renderLeague(leagueId));
+  }
+}
+
+function leagueTableHtml(league) {
+  const mine = imported?.leagues.classic.find((l) => l.id === league.league_id);
+  const listed = league.managers.some((m) => m.team_id === imported?.team_id);
+  const rows = league.managers.map((m) => `
+    <tr class="${m.team_id === imported?.team_id ? "mine" : ""}">
+      <td class="table-rank"><b>${m.rank.toLocaleString()}</b>${movement(m.rank, m.last_rank)}</td>
+      <td class="table-team"><b>${escapeHtml(m.team_name)}</b><small>${escapeHtml(m.manager)}${m.team_id === imported?.team_id ? " (you)" : ""}</small></td>
+      <td>${m.gameweek_points}</td>
+      <td><b>${m.total_points.toLocaleString()}</b></td>
+    </tr>`).join("");
+  return `
+    <h2 class="league-title">${escapeHtml(league.name)}</h2>
+    ${mine?.rank && !listed ? `<p class="league-note">You are <b>${mine.rank.toLocaleString()}</b> in this league, so you are not in the list below.</p>` : ""}
+    ${rows ? `
+    <table class="league-table">
+      <thead><tr><th>Rank</th><th>Team</th><th><abbr title="Points in the last gameweek">GW</abbr></th><th>Total</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>` : `<div class="notice">This league has no table yet.</div>`}
+    ${league.has_more ? `<p class="league-note">Only the first ${league.managers.length} managers are shown, because FPL asks apps not to send too many requests.</p>` : ""}`;
 }
 
 // ---------- pages ----------
 function showPage() {
-  const page = { "#/leagues": "leagues", "#/fixtures": "fixtures", "#/news": "news", "#/prices": "prices", "#/compare": "compare" }[location.hash] || "team";
+  // "#/leagues/751371" -> page "leagues", leagueId "751371"
+  const [, name, leagueId] = location.hash.split("/");
+  const page = ["leagues", "fixtures", "news", "prices", "compare"].includes(name) ? name : "team";
   $("teamView").hidden = page !== "team";
   $("leaguesView").hidden = page !== "leagues";
   $("fixturesView").hidden = page !== "fixtures";
@@ -1290,7 +1352,8 @@ function showPage() {
   }
   $("navTeam").textContent = teamName || "My Team";
   $("forgetTeam").hidden = !imported;
-  if (page === "leagues") renderLeagues();
+  if (page === "leagues" && /^\d{1,9}$/.test(leagueId || "")) renderLeague(leagueId);
+  else if (page === "leagues") renderLeagues();
   if (page === "fixtures") renderFixtures();
   if (page === "news") renderNews();
   if (page === "prices") renderPrices();
@@ -2034,7 +2097,10 @@ function setupEvents() {
     save();
     render();
   });
-  window.addEventListener("hashchange", showPage);
+  window.addEventListener("hashchange", () => {
+    showPage();
+    if (location.hash.startsWith("#/leagues")) window.scrollTo(0, 0); // a new table starts at the top
+  });
 }
 
 // ---------- start ----------

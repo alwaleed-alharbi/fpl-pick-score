@@ -1,0 +1,87 @@
+// Rules for live games (issue #86) that do not need the page, so they can be tested on their own
+// (tests/live.test.js runs them with Node's built-in test runner).
+//
+// game:   { id, kickoff, started, finished, confirmed, minutes, home, away, events } from /api/live/<gameweek>
+// player: { player_id, game_id, minutes, points, started }, one row for each game he played in
+// now:    a time in milliseconds, like Date.now()
+
+const LIVE_REFRESH = 60 * 1000; // ask again every minute while a game is on
+const LATE_START = 3 * 60 * 60 * 1000; // a game this late is probably postponed, so stop waiting for it
+
+// "soon" (not started), "live" or "over"
+function gameState(game) {
+  if (game.finished) return "over";
+  return game.started ? "live" : "soon";
+}
+
+// How long to wait before asking for new data, in milliseconds. null: no game left, so stop asking.
+function nextRefresh(games, now) {
+  if (games.some((game) => gameState(game) === "live")) return LIVE_REFRESH;
+  const waits = games
+    .filter((game) => gameState(game) === "soon" && game.kickoff)
+    .map((game) => Date.parse(game.kickoff) - now)
+    .filter((wait) => wait > -LATE_START);
+  return waits.length ? Math.max(LIVE_REFRESH, Math.min(...waits)) : null;
+}
+
+// What happened in a game, most important first: [{ type, side, player_id, count }].
+// side is the player's own team ("home" or "away"), so an own goal gives the other team a goal.
+const LIVE_EVENTS = ["goals_scored", "own_goals", "assists", "penalties_missed", "penalties_saved", "red_cards", "yellow_cards"];
+
+function gameEvents(game) {
+  return LIVE_EVENTS.flatMap((type) =>
+    ["home", "away"].flatMap((side) => game.events[type][side].map((row) => ({ type, side, ...row }))));
+}
+
+// Bonus points of a game: { confirmed, points: Map(player_id -> 1, 2 or 3) }.
+// FPL adds the real bonus after the game. Before that we work it out from the bonus score (BPS):
+// the best 3 players get 3, 2 and 1. Players with the same BPS get the same bonus and use up the places
+// below them: 2 players in first place get 3 each, and the next player gets 1.
+function gameBonus(game) {
+  const all = (name) => [...game.events[name].home, ...game.events[name].away];
+  const real = all("bonus");
+  if (real.length || game.confirmed) {
+    return { confirmed: true, points: new Map(real.map((row) => [row.player_id, row.count])) };
+  }
+  const scores = all("bps").filter((row) => row.count > 0);
+  const points = new Map();
+  for (const row of scores) {
+    const better = scores.filter((other) => other.count > row.count).length;
+    if (better < 3) points.set(row.player_id, 3 - better);
+  }
+  return { confirmed: false, points };
+}
+
+// Points of every player so far: Map(player_id -> { points, bonus, minutes }).
+// bonus is only the part FPL has not added yet, and it is already counted in points.
+function livePoints({ games, players }) {
+  const totals = new Map();
+  const add = (id, points, bonus, minutes) => {
+    const old = totals.get(id) || { points: 0, bonus: 0, minutes: 0 };
+    totals.set(id, { points: old.points + points, bonus: old.bonus + bonus, minutes: old.minutes + minutes });
+  };
+  for (const row of players) add(row.player_id, row.points, 0, row.minutes);
+  for (const game of games) {
+    const bonus = gameBonus(game);
+    if (!bonus.confirmed) bonus.points.forEach((points, id) => add(id, points, points, 0));
+  }
+  return totals;
+}
+
+// How many times a player's points count: 0 on the bench, 2 for the captain, 3 with Triple Captain
+function pickMultiplier(pick, chip) {
+  if (pick.captain) return chip === "3xc" ? 3 : 2;
+  return pick.slot <= 11 || chip === "bboost" ? 1 : 0;
+}
+
+// The points of a whole team so far, before the cost of transfers. team: { picks, chip }.
+// FPL makes automatic substitutions (and gives the vice-captain the armband) only when the gameweek
+// is over, so they are not counted here before that.
+function teamLivePoints(team, totals) {
+  return team.picks.reduce(
+    (sum, pick) => sum + (totals.get(pick.player_id)?.points ?? 0) * pickMultiplier(pick, team.chip), 0);
+}
+
+if (typeof module !== "undefined") {
+  module.exports = { gameState, nextRefresh, gameEvents, gameBonus, livePoints, pickMultiplier, teamLivePoints };
+}

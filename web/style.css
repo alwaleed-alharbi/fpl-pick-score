@@ -504,6 +504,43 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 .league-card .league-name { flex: 1; font-weight: 800; }
 .league-card .league-rank { font-family: var(--font-display); font-size: 1.6rem; font-weight: 700; color: var(--brand); font-variant-numeric: tabular-nums; }
 .league-card .move { font-weight: 800; min-width: 64px; text-align: right; }
+a.league-card { color: inherit; text-decoration: none; }
+a.league-card:hover, a.league-card:focus-visible { border-color: var(--brand-3); background: var(--tint); }
+.league-open { font-size: 1.4rem; line-height: 1; color: var(--muted); }
+/* sits on the dark green top of the page */
+.back-link { display: table; margin: 0 0 16px; padding: 6px 14px; border-radius: 999px; background: var(--accent); color: var(--brand); font-size: 0.88rem; font-weight: 800; text-decoration: none; }
+.back-link:hover { text-decoration: underline; }
+.league-title { margin: 0 0 12px; font-family: var(--font-display); font-size: 1.8rem; line-height: 1.1; color: var(--brand); overflow-wrap: anywhere; }
+.league-note { margin: 0 0 12px; font-size: 0.88rem; color: var(--muted); }
+.league-note b { color: var(--ink); }
+.league-table { width: 100%; margin-bottom: 12px; border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; font-variant-numeric: tabular-nums; }
+.league-table th { padding: 10px 12px; text-align: right; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); background: var(--tint); }
+.league-table td { padding: 10px 12px; text-align: right; border-top: 1px solid var(--line); }
+.league-table th:nth-child(-n+2), .league-table td:nth-child(-n+2) { text-align: left; }
+.league-table abbr { text-decoration: none; }
+.table-rank { white-space: nowrap; }
+.table-rank .move { margin-left: 8px; font-size: 0.75rem; font-weight: 800; }
+.table-team { width: 100%; overflow-wrap: anywhere; }
+.table-team small { display: block; color: var(--muted); }
+.league-table tr.mine td { background: #eefac9; }
+.league-table tbody tr { cursor: pointer; }
+.league-table tbody tr:hover td { background: var(--tint); }
+.table-team a { color: inherit; font-weight: 800; text-decoration: none; }
+.league-table tr:hover .table-team a { text-decoration: underline; }
+/* a rival's team */
+.league-summary .value small { font-size: 0.8rem; color: var(--hard); }
+.versus { margin-bottom: 20px; padding: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow-1); }
+.versus h2 { margin: 0 0 6px; font-size: 1.1rem; color: var(--brand); overflow-wrap: anywhere; }
+.versus p { margin: 0 0 14px; }
+.versus-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+.versus h3 { margin: 0 0 8px; font-size: 0.8rem; color: var(--muted); }
+.versus ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.versus li { padding: 5px 10px; border-radius: 999px; background: var(--tint); font-size: 0.85rem; font-weight: 700; }
+.versus li[data-info] { cursor: pointer; }
+.versus li small { font-weight: 500; color: var(--muted); }
+.versus .only-theirs li, .spot.only-theirs .name, .only-key { background: var(--accent); }
+.rival-key { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.only-key { width: 18px; height: 12px; border-radius: 4px; }
 .move.up { color: var(--easy); }
 .move.down { color: var(--hard); }
 .move.same { color: #8a968f; }

@@ -1,4 +1,4 @@
-"""Local web server: serves the website in web/ and fetches an FPL team by ID.
+"""Local web server: serves the website in web/ and fetches FPL teams and leagues by ID.
 
 Run with:  python src/server/serve.py
 Then open: http://localhost:8000
@@ -36,6 +36,18 @@ def load_chips(team_id):
         return None
 
 
+def pick_rows(picks):
+    return [
+        {
+            "player_id": pick["element"],
+            "slot": pick["position"],
+            "captain": pick["is_captain"],
+            "vice": pick["is_vice_captain"],
+        }
+        for pick in picks["picks"]
+    ]
+
+
 def load_team(team_id):
     """Fetch a manager's squad and leagues. Public data, no login needed."""
     entry = fpl_get(f"entry/{team_id}/")
@@ -61,21 +73,62 @@ def load_team(team_id):
         "overall_rank": entry.get("summary_overall_rank"),
         "overall_points": entry.get("summary_overall_points"),
         "gameweek": gameweek,
-        "picks": [
-            {
-                "player_id": pick["element"],
-                "slot": pick["position"],
-                "captain": pick["is_captain"],
-                "vice": pick["is_vice_captain"],
-            }
-            for pick in picks["picks"]
-        ],
+        "picks": pick_rows(picks),
         "chips": load_chips(team_id),
         "leagues": {
             "classic": league_rows(entry["leagues"]["classic"]),
             "h2h": league_rows(entry["leagues"]["h2h"]),
         },
     }
+
+
+def load_league(league_id):
+    """The first 50 managers of a classic league (one page of FPL's table, so one request)."""
+    league = fpl_get(f"leagues-classic/{league_id}/standings/")
+    return {
+        "league_id": league_id,
+        "name": league["league"]["name"],
+        "has_more": league["standings"]["has_next"],
+        "managers": [
+            {
+                "team_id": row["entry"],
+                "team_name": row["entry_name"],
+                "manager": row["player_name"],
+                "rank": row["rank"],
+                "last_rank": row["last_rank"],
+                "gameweek_points": row["event_total"],
+                "total_points": row["total"],
+            }
+            for row in league["standings"]["results"]
+        ],
+    }
+
+
+def load_rival(team_id):
+    """Another manager's squad in the last gameweek that started (FPL hides newer picks until the deadline)."""
+    entry = fpl_get(f"entry/{team_id}/")
+    gameweek = entry.get("current_event")
+    picks = fpl_get(f"entry/{team_id}/event/{gameweek}/picks/")
+    return {
+        "team_id": team_id,
+        "team_name": entry["name"],
+        "manager": f'{entry["player_first_name"]} {entry["player_last_name"]}',
+        "overall_rank": entry.get("summary_overall_rank"),
+        "gameweek": gameweek,
+        "points": picks["entry_history"]["points"],
+        "transfers_cost": picks["entry_history"]["event_transfers_cost"],
+        "total_points": picks["entry_history"]["total_points"],
+        "chip": picks["active_chip"],
+        "picks": pick_rows(picks),
+    }
+
+
+# The questions the page can ask: /api/<name>/<id>. Each one has a function and a name for the error message.
+QUESTIONS = {
+    "team": (load_team, "Team"),
+    "league": (load_league, "League"),
+    "rival": (load_rival, "Team"),
+}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -95,13 +148,14 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        match = re.fullmatch(r"/api/team/(\d{1,9})", self.path.split("?")[0])
+        match = re.fullmatch(r"/api/(team|league|rival)/(\d{1,9})", self.path.split("?")[0])
         if not match:
             return super().do_GET()
+        load, label = QUESTIONS[match.group(1)]
         try:
-            self.send_json(200, load_team(int(match.group(1))))
+            self.send_json(200, load(int(match.group(2))))
         except urllib.error.HTTPError as error:
-            message = "Team not found" if error.code == 404 else f"FPL answered {error.code}"
+            message = f"{label} not found" if error.code == 404 else f"FPL answered {error.code}"
             self.send_json(error.code if error.code in (404, 429) else 502, {"error": message})
         except Exception as error:  # network problems, unexpected data
             self.send_json(502, {"error": f"Could not reach FPL: {error}"})

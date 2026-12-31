@@ -58,7 +58,7 @@ python src/transform/load_duckdb.py        # build the cleaned tables
 python src/scoring/build_pick_scores.py    # build the pick_scores table
 python src/export/export_web_data.py       # write the data file for the website
 python -m pytest -v                        # check the score rules
-node --test tests/*.test.js                # check the website rules (Compare page, team rules, fixture ticker, Plan ahead)
+node --test tests/*.test.js                # check the website rules (Compare page, team rules, fixture ticker, Plan ahead, chips)
 ```
 
 Or run all four steps at once:
@@ -383,7 +383,25 @@ The levels are built by `src/ticker/build_ticker.py` (tested in `tests/test_tick
 - Suggestions are ranked by the xPts they add to your best 11 over the 5 gameweeks, after any points cost. Swaps that add nothing are left out.
 - A menu shows one position only. In "2 transfers", both transfers are then in that position.
 
-**Limits:** xPts is a prediction. The planner uses today's prices for buying and selling, does not know about chips (Wildcard, Free Hit and so on), and only suggests transfers for the coming gameweek, not the best order over all 5 weeks.
+### Chips (issue #82)
+Each gameweek in Plan ahead has a chip menu that shows how many xPts every chip adds to your plan.
+
+| Chip | What the plan does |
+|---|---|
+| **Wildcard** | Transfers that week cost no points, and the new squad stays |
+| **Free Hit** | Transfers that week cost no points, and the old squad comes back the week after |
+| **Bench Boost** | The 4 players on the bench count too |
+| **Triple Captain** | The best player of your 11 counts once more (3 times instead of 2) |
+
+- There are **two sets** of all 4 chips: one until GW19 and one from GW20 to GW38. A chip you do not use in its set is lost, and the page warns you before that happens.
+- Only one chip per gameweek, no Wildcard or Free Hit in GW1, and no Free Hit in GW19 and GW20 together.
+- After a Wildcard or Free Hit you keep the same number of free transfers.
+- Chips you have already played come with your Team ID. If FPL does not send them, your team still loads and the page asks you to import again.
+
+The chip rules are in `web/chips.js` (tested in `tests/chips.test.js`).
+
+### Limits
+xPts is a prediction. The planner uses today's prices for buying and selling, does not build a Wildcard team for you, and only suggests transfers for the coming gameweek, not the best order over all 5 weeks.
 
 The rules are in `web/plan.js` (tested in `tests/plan.test.js`).
 
@@ -441,3 +459,4 @@ The official FPL API does not provide some stats we would like, such as **chance
 - ✅ My Team "Best captain" tile uses the same next-gameweek xPts rule as Compare, with C, V and reasons
 - ✅ Captain backtest: the xPts captain beat form, points per game and a random pick over GW6-GW15 (small sample, see limits)
 - ✅ Plan ahead: try transfers over 5 gameweeks with free transfers and -4 hits, and get suggestions for 1 or 2 transfers
+- ✅ Chips in Plan ahead: Wildcard, Free Hit, Bench Boost and Triple Captain, with the xPts each one adds and a warning before you lose one

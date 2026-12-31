@@ -1585,7 +1585,17 @@ function liveGameHtml(game) {
 }
 
 // Who scored for one team. An own goal is listed under the team that got the goal.
-function scorersHtml(game, side) {
+// With ESPN's minutes when they have the same goals as FPL: "Stach 58', 77'"
+function scorersHtml(game, side, extras) {
+  const goals = extras && espnGoals(extras.events, side, game[side].score);
+  if (goals) {
+    const scorers = new Map();
+    for (const goal of goals) {
+      const name = `${escapeHtml(goal.player.name)}${goal.kind === "own_goal" ? " (own goal)" : ""}`;
+      scorers.set(name, [...(scorers.get(name) || []), `${goal.minute}${goal.kind === "penalty" ? " (pen)" : ""}`]);
+    }
+    return `<ul class="live-scorers ${side}">${[...scorers].map(([name, minutes]) => `<li>${name} <span>${escapeHtml(minutes.join(", "))}</span></li>`).join("")}</ul>`;
+  }
   const other = side === "home" ? "away" : "home";
   const list = (rows, note) => rows.map((row) =>
     `<li>${escapeHtml(playersById[row.player_id]?.name ?? "Unknown player")}${note}${row.count > 1 ? ` ×${row.count}` : ""}</li>`).join("");
@@ -1593,13 +1603,47 @@ function scorersHtml(game, side) {
 }
 
 // ---------- one live game (issue #86) ----------
+// Ask ESPN and remember the answer for a short time. It must answer fast, or we go on without it.
+const ESPN_WAIT = 5000;
+const espnAnswers = new Map(); // address -> { time, answer }
+
+async function askEspn(path, memory) {
+  const known = espnAnswers.get(path);
+  if (known && Date.now() - known.time < memory) return known.answer;
+  const response = await fetch(`${ESPN}/${path}`, { signal: AbortSignal.timeout(ESPN_WAIT) });
+  if (!response.ok) throw new Error(`ESPN answered ${response.status}`);
+  const answer = await response.json();
+  espnAnswers.set(path, { time: Date.now(), answer });
+  return answer;
+}
+
+// Minutes and match stats of a game: { events, stats }, or null when ESPN does not have them
+async function matchExtras(game, live) {
+  try {
+    const short = (side) => teamsById[game[side].team_id].team_short;
+    const day = game.kickoff.slice(0, 10).replaceAll("-", "");
+    const id = espnGameId(await askEspn(`scoreboard?dates=${day}`, HELPER_MEMORY), short("home"), short("away"));
+    if (!id) return null;
+    const summary = await askEspn(`summary?event=${id}`, gameState(game) === "over" ? HELPER_MEMORY : LIVE_MEMORY);
+    const playersOf = (side) => live.players
+      .filter((row) => row.game_id === game.id)
+      .map((row) => playersById[row.player_id])
+      .filter((player) => player?.team_id === game[side].team_id);
+    const extras = { events: espnEvents(summary, playersOf), stats: espnStats(summary) };
+    return extras.events.length || extras.stats.length ? extras : null;
+  } catch (error) {
+    return null; // the page also works without ESPN
+  }
+}
+
 function renderLiveGame(gameweek, gameId) {
   return loadIntoLive(async () => {
     const [live, mine] = await Promise.all([askLive(gameweek), myTeamIn(gameweek)]);
     const game = live.games.find((g) => g.id === gameId);
     if (!game) throw new Error("This game is not in this gameweek.");
+    const extras = gameState(game) === "soon" ? null : await matchExtras(game, live);
     const back = `<a class="back-link" href="#/live/${gameweek}">‹ All games of GW${gameweek}</a>`;
-    return { html: back + gamePageHtml(game, live, mine), games: [game] };
+    return { html: back + gamePageHtml(game, live, mine, extras), games: [game] };
   });
 }
 
@@ -1607,10 +1651,10 @@ const playerName = (id) => escapeHtml(playersById[id]?.name ?? "Unknown player")
 
 let lastGameShown = null; // the entrance animation plays once for each game, not on every update
 
-function gamePageHtml(game, live, mine) {
+function gamePageHtml(game, live, mine, extras) {
   const isNew = lastGameShown !== game.id;
   lastGameShown = game.id;
-  const scoreboard = scoreboardHtml(game, isNew);
+  const scoreboard = scoreboardHtml(game, isNew, extras);
   if (gameState(game) === "soon") {
     return `${scoreboard}<div class="notice">The lineups and events show here when the game starts.</div>`;
   }
@@ -1619,7 +1663,8 @@ function gamePageHtml(game, live, mine) {
   return `
     ${scoreboard}
     <div class="match-stars">${bestPlayerHtml(game, live, bonus)}${bonusHtml(game, bonus)}</div>
-    ${gameEventsHtml(game)}
+    ${matchStatsHtml(game, extras)}
+    ${gameEventsHtml(game, extras)}
     <div class="game-lineups">
       ${lineupHtml(game, "home", lineups.home, bonus, mine)}
       ${lineupHtml(game, "away", lineups.away, bonus, mine)}
@@ -1628,7 +1673,7 @@ function gamePageHtml(game, live, mine) {
 }
 
 // The dark scoreboard at the top: each half glows in the colour of its club
-function scoreboardHtml(game, isNew) {
+function scoreboardHtml(game, isNew, extras) {
   const state = gameState(game);
   const kickoff = game.kickoff && new Date(game.kickoff);
   const day = kickoff ? kickoff.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "No date yet";
@@ -1649,7 +1694,7 @@ function scoreboardHtml(game, isNew) {
       ${crest("home")}${crest("away")}
       <p class="board-day">${day}${state === "soon" || !time ? "" : ` · ${time}`}</p>
       <div class="board-main">${club("home")}<div class="board-middle">${middle}${status}</div>${club("away")}</div>
-      ${state === "soon" ? "" : `<div class="board-scorers">${scorersHtml(game, "home")}${scorersHtml(game, "away")}</div>`}
+      ${state === "soon" ? "" : `<div class="board-scorers">${scorersHtml(game, "home", extras)}${scorersHtml(game, "away", extras)}</div>`}
     </section>`;
 }
 
@@ -1700,7 +1745,49 @@ const EVENT_LINES = [
 ];
 const CARD_NAMES = { red_cards: "Red card", yellow_cards: "Yellow card" };
 
-function gameEventsHtml(game) {
+// Possession and shots: a bar for each, split between the two clubs
+function matchStatsHtml(game, extras) {
+  if (!extras?.stats.length) return "";
+  const line = ({ label, unit, home, away }) => {
+    const share = home + away ? (100 * home) / (home + away) : 50;
+    const value = (number) => `<strong>${Math.round(number)}${unit}</strong>`;
+    return `
+      <div class="stat-line">${value(home)}<h3>${label}</h3>${value(away)}
+        <div class="stat-bar" aria-hidden="true"><i style="width:${share}%"></i><i></i></div></div>`;
+  };
+  const club = (side) => {
+    const team = teamsById[game[side].team_id];
+    return `<span><img src="${badgeUrl(team.team_code)}" alt="">${escapeHtml(team.team_name)}</span>`;
+  };
+  return `
+    <section class="match-stats" style="${gameColors(game)}">
+      <div class="stat-clubs">${club("home")}<h2>Match stats</h2>${club("away")}</div>
+      ${extras.stats.map(line).join("")}
+    </section>`;
+}
+
+// Goals and cards in order, with the minute in the middle
+const MOMENTS = {
+  goal: ["⚽", ""], penalty: ["⚽", "Penalty"], own_goal: ["⚽", "Own goal"], penalty_missed: ["✕", "Penalty missed"],
+  yellow_card: [`<i class="card-mark yellow_cards" role="img" aria-label="Yellow card"></i>`, ""],
+  red_card: [`<i class="card-mark red_cards" role="img" aria-label="Red card"></i>`, ""],
+};
+
+function timelineHtml(events) {
+  const moment = ({ kind, minute, side, player, assist }) => {
+    const [mark, label] = MOMENTS[kind];
+    const note = assist ? `Assist: ${escapeHtml(assist.name)}` : label;
+    const info = player.id ? `data-info="${player.id}"` : `class="unknown"`;
+    const card = `<ul class="${side}"><li ${info}>${player.id ? facePhoto(player.id) : ""}<div><b>${escapeHtml(player.name)}</b>${note ? `<small>${note}</small>` : ""}</div><span class="moment">${mark}</span></li></ul>`;
+    return `<div class="fact-line minute-line ${kind}">${side === "home" ? card : "<ul></ul>"}<h3>${escapeHtml(minute)}</h3>${side === "away" ? card : "<ul></ul>"}</div>`;
+  };
+  return events.map(moment).join("");
+}
+
+// With ESPN: a timeline, then FPL's assists and saves. Without ESPN: only FPL's lines, without minutes.
+const TIMELINE_HAS = ["goals_scored", "own_goals", "penalties_missed", "red_cards"];
+
+function gameEventsHtml(game, extras) {
   const people = (types, side) => types.flatMap((type) => game.events[type][side].map((row) => {
     const card = CARD_NAMES[type] ? `<i class="card-mark ${type}" role="img" aria-label="${CARD_NAMES[type]}"></i>` : "";
     const count = type === "saves" || row.count > 1 ? `<em>${type === "saves" ? row.count : `×${row.count}`}</em>` : "";
@@ -1708,12 +1795,16 @@ function gameEventsHtml(game) {
   })).join("");
   const lines = EVENT_LINES
     .filter(([, types]) => types.some((type) => allRows(game, type).length))
+    .filter(([, types]) => !extras?.events.length || !TIMELINE_HAS.includes(types[0]))
     .map(([label, types]) => `
       <div class="fact-line"><ul class="home">${people(types, "home")}</ul><h3>${label}</h3><ul class="away">${people(types, "away")}</ul></div>`);
   return `
     <section class="match-facts" style="${gameColors(game)}">
       <h2>What happened</h2>
-      ${lines.join("") || `<p class="league-note">Nothing yet.</p>`}
+      ${timelineHtml(extras?.events ?? []) + lines.join("") || `<p class="league-note">Nothing yet.</p>`}
+      <p class="source-note">${extras
+        ? "Minutes and match stats come from ESPN. The score, the assists below and all points come from FPL, which gives more assists than ESPN."
+        : "ESPN is not answering for this game, so there are no minutes or match stats. Everything here comes from FPL."}</p>
     </section>`;
 }
 

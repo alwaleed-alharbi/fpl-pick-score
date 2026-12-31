@@ -16,6 +16,8 @@ const CHIP_SETS = [
 ];
 const NOT_IN_GAMEWEEK_1 = ["wildcard", "freehit"]; // transfers are already free before the season starts
 
+const FREE_TRANSFER_CHIPS = ["wildcard", "freehit"]; // transfers cost no points in the week you play one
+
 const chipSet = (gw) => CHIP_SETS.find((set) => gw >= set.from && gw <= set.to) || null;
 
 // Why you can't play this chip in this gameweek, or null if you can.
@@ -51,5 +53,5 @@ function chipsLeftText(gw, used) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { CHIPS, CHIP_SETS, chipSet, chipProblem, chipsFor, chipsLeftText };
+  module.exports = { CHIPS, CHIP_SETS, FREE_TRANSFER_CHIPS, chipSet, chipProblem, chipsFor, chipsLeftText };
 }

@@ -162,6 +162,47 @@ test("plan: a refused transfer costs nothing and does not use a free transfer", 
   assert.strictEqual(plan.weeks[1].free, 2);
 });
 
+// ---------- Wildcard and Free Hit ----------
+const swap25 = [{ out: 25, in: 26 }];
+
+test("plan: transfers cost nothing in a Wildcard or Free Hit week", () => {
+  for (const chip of ["wildcard", "freehit"]) {
+    const [week] = transferCosts([8], 1, [chip]);
+    assert.deepStrictEqual([week.extra, week.cost], [0, 0]);
+  }
+  assert.strictEqual(transferCosts([8], 1, ["bboost"])[0].cost, 28); // the other chips do not change transfers
+});
+
+test("plan: you keep your saved free transfers after a Wildcard or Free Hit, without a new one", () => {
+  assert.deepStrictEqual(column(transferCosts([8, 0, 0], 4, ["freehit"]), "free"), [4, 4, 5]);
+  assert.deepStrictEqual(column(transferCosts([0, 8, 0], 1, [null, "wildcard"]), "free"), [1, 2, 2]);
+});
+
+test("plan: the old squad comes back the week after a Free Hit", () => {
+  const plan = evaluatePlan({ ...basePlan, weeks: [swap25, []], chips: ["freehit", null] });
+  assert.ok(plan.weeks[0].squad.includes(26) && !plan.weeks[0].squad.includes(25));
+  assert.deepStrictEqual(plan.weeks[1].squad, basePlan.squad);
+  assert.strictEqual(plan.weeks[0].chip, "freehit");
+});
+
+test("plan: a Wildcard squad stays", () => {
+  const plan = evaluatePlan({ ...basePlan, startFree: 0, weeks: [swap25, []], chips: ["wildcard", null] });
+  assert.ok(plan.weeks[1].squad.includes(26));
+  assert.strictEqual(plan.weeks[0].cost, 0);
+});
+
+test("plan: a Free Hit still has to follow the squad rules", () => {
+  const plan = evaluatePlan({ ...basePlan, weeks: [[{ out: 11, in: 26 }], []], chips: ["freehit", null] });
+  assert.ok(plan.weeks[0].reason);
+  assert.deepStrictEqual(plan.weeks[0].squad, basePlan.squad);
+});
+
+test("plan: transfers after a Free Hit start from the old squad", () => {
+  const plan = evaluatePlan({ ...basePlan, weeks: [swap25, swap25], chips: ["freehit", null] });
+  assert.strictEqual(plan.weeks[1].reason, null); // 25 is back, so he can be sold again
+  assert.ok(plan.weeks[1].squad.includes(26));
+});
+
 // ---------- suggest a plan ----------
 // Extra players who could come in. Everyone in the squad scores 2 a week and costs 5.
 const market = {

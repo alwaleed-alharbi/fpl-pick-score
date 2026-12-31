@@ -1,8 +1,9 @@
 // "Plan ahead" rules (issue #80) that do not need the page, so they can be tested on their own
 // (tests/plan.test.js runs them with Node's built-in test runner).
 
-// The page loads rules.js first; the tests load it here. Same club and formation rules as My Team.
+// The page loads rules.js and chips.js first; the tests load them here. Same club and formation rules as My Team.
 const planRules = typeof require !== "undefined" ? require("./rules.js") : { clubIsFull, LINE_LIMITS };
+const planChips = typeof require !== "undefined" ? require("./chips.js") : { FREE_TRANSFER_CHIPS };
 
 // ---------- free transfers and hits ----------
 const MAX_FREE_TRANSFERS = 5; // FPL lets you save up to 5
@@ -14,9 +15,12 @@ const HIT_COST = 4; // points you lose for each transfer above your free ones
 //   free: free transfers you have that week     extra: transfers you must pay for
 //   cost: points lost (4 per extra)             left:  free transfers you did not use
 // Unused free transfers move to the next week, and every new week adds 1 (never more than 5).
-function transferCosts(made, startFree) {
+// chips: the chip played each week, e.g. [null, "wildcard", null]. With a Wildcard or Free Hit every transfer
+// is free, and you go to the next week with the same number of free transfers (none used, none added).
+function transferCosts(made, startFree, chips = []) {
   let free = Math.min(Math.max(startFree, 0), MAX_FREE_TRANSFERS);
-  return made.map((count) => {
+  return made.map((count, i) => {
+    if (planChips.FREE_TRANSFER_CHIPS.includes(chips[i])) return { free, made: count, extra: 0, cost: 0, left: free };
     const extra = Math.max(count - free, 0);
     const left = Math.max(free - count, 0);
     const week = { free, made: count, extra, cost: extra * HIT_COST, left };
@@ -64,10 +68,12 @@ function squadCost(squad, playersById) {
 // Your squad in every week of the plan. weeks: one list of transfers per week, e.g. [[{ out: 1, in: 9 }], [], []].
 // Each week starts from the squad of the week before. A week that breaks a rule gets a `reason`,
 // and its transfers are left out, so the weeks after it still work.
-function squadsByWeek(squad, weeks, playersById, budget) {
+// chips: the chip played each week. A Free Hit squad is for that week only: the week after starts from the old one.
+function squadsByWeek(squad, weeks, playersById, budget, chips = []) {
   let current = [...squad];
-  return weeks.map((transfers) => {
+  return weeks.map((transfers, i) => {
     const result = applyTransfers(current, transfers, playersById, budget);
+    if (result.ok && chips[i] === "freehit") return { squad: result.squad, reason: null };
     if (result.ok) current = result.squad;
     return { squad: current, reason: result.ok ? null : result.reason };
   });
@@ -101,17 +107,17 @@ function bestEleven(squad, playersById, xptsOf) {
 
 // ---------- the whole plan ----------
 // Puts the three parts together: squads, free transfers and best 11s.
-// plan: { squad, weeks, startFree, gameweeks, playersById, budget, xptsOf }, where weeks[i] are the
-// transfers of gameweeks[i] and xptsOf(playerId, gameweek) -> expected points.
-// Returns { weeks: [{ gw, squad, reason, free, made, extra, cost, left, eleven, formation, xpts, net }], total }.
+// plan: { squad, weeks, chips, startFree, gameweeks, playersById, budget, xptsOf }, where weeks[i] are the
+// transfers of gameweeks[i], chips[i] is the chip played that week (or null) and xptsOf(playerId, gameweek) -> expected points.
+// Returns { weeks: [{ gw, chip, squad, reason, free, made, extra, cost, left, eleven, formation, xpts, net }], total }.
 //   net: the week's xPts minus the cost of its extra transfers      total: all the nets added up
-function evaluatePlan({ squad, weeks, startFree, gameweeks, playersById, budget, xptsOf }) {
-  const squads = squadsByWeek(squad, weeks, playersById, budget);
+function evaluatePlan({ squad, weeks, chips = [], startFree, gameweeks, playersById, budget, xptsOf }) {
+  const squads = squadsByWeek(squad, weeks, playersById, budget, chips);
   // transfers that were refused did not happen, so they don't use a free transfer or cost points
-  const costs = transferCosts(weeks.map((transfers, i) => (squads[i].reason ? 0 : transfers.length)), startFree);
+  const costs = transferCosts(weeks.map((transfers, i) => (squads[i].reason ? 0 : transfers.length)), startFree, chips);
   const rows = gameweeks.map((gw, i) => {
     const best = bestEleven(squads[i].squad, playersById, (id) => xptsOf(id, gw)) || { eleven: [], formation: null, xpts: 0 };
-    return { gw, ...squads[i], ...costs[i], ...best, net: best.xpts - costs[i].cost };
+    return { gw, chip: chips[i] || null, ...squads[i], ...costs[i], ...best, net: best.xpts - costs[i].cost };
   });
   return { weeks: rows, total: rows.reduce((sum, week) => sum + week.net, 0) };
 }

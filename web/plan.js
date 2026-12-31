@@ -105,19 +105,41 @@ function bestEleven(squad, playersById, xptsOf) {
   return best;
 }
 
+// ---------- Bench Boost and Triple Captain ----------
+// The points these two chips add on top of your best 11. Returns { chipXpts, captain }.
+//   Bench Boost: the 4 players on the bench count too.
+//   Triple Captain: your captain counts 3 times instead of 2, so the chip adds his points once more.
+//     captain = the player of your best 11 with the most xPts, the same choice as "Best captain".
+// The other chips add nothing by themselves: their points come from the transfers you make.
+function chipBonus(chip, squad, eleven, xptsOf) {
+  if (chip === "bboost") {
+    const bench = squad.filter((id) => !eleven.includes(id));
+    return { chipXpts: bench.reduce((sum, id) => sum + xptsOf(id), 0), captain: null };
+  }
+  if (chip === "3xc" && eleven.length) {
+    const captain = eleven.reduce((best, id) => (xptsOf(id) > xptsOf(best) ? id : best));
+    return { chipXpts: xptsOf(captain), captain };
+  }
+  return { chipXpts: 0, captain: null };
+}
+
 // ---------- the whole plan ----------
 // Puts the three parts together: squads, free transfers and best 11s.
 // plan: { squad, weeks, chips, startFree, gameweeks, playersById, budget, xptsOf }, where weeks[i] are the
 // transfers of gameweeks[i], chips[i] is the chip played that week (or null) and xptsOf(playerId, gameweek) -> expected points.
-// Returns { weeks: [{ gw, chip, squad, reason, free, made, extra, cost, left, eleven, formation, xpts, net }], total }.
-//   net: the week's xPts minus the cost of its extra transfers      total: all the nets added up
+// Returns { weeks: [{ gw, chip, squad, reason, free, made, extra, cost, left, eleven, formation, xpts,
+//   chipXpts, captain, net }], total }.
+//   net: the week's xPts plus what the chip adds, minus the cost of its extra transfers      total: all the nets added up
 function evaluatePlan({ squad, weeks, chips = [], startFree, gameweeks, playersById, budget, xptsOf }) {
   const squads = squadsByWeek(squad, weeks, playersById, budget, chips);
   // transfers that were refused did not happen, so they don't use a free transfer or cost points
   const costs = transferCosts(weeks.map((transfers, i) => (squads[i].reason ? 0 : transfers.length)), startFree, chips);
   const rows = gameweeks.map((gw, i) => {
-    const best = bestEleven(squads[i].squad, playersById, (id) => xptsOf(id, gw)) || { eleven: [], formation: null, xpts: 0 };
-    return { gw, chip: chips[i] || null, ...squads[i], ...costs[i], ...best, net: best.xpts - costs[i].cost };
+    const thisWeek = (id) => xptsOf(id, gw);
+    const best = bestEleven(squads[i].squad, playersById, thisWeek) || { eleven: [], formation: null, xpts: 0 };
+    const bonus = chipBonus(chips[i], squads[i].squad, best.eleven, thisWeek);
+    const net = best.xpts + bonus.chipXpts - costs[i].cost;
+    return { gw, chip: chips[i] || null, ...squads[i], ...costs[i], ...best, ...bonus, net };
   });
   return { weeks: rows, total: rows.reduce((sum, week) => sum + week.net, 0) };
 }

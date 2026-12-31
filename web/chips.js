@@ -1,0 +1,44 @@
+// Chip rules (issue #82) that do not need the page, so they can be tested on their own
+// (tests/chips.test.js runs them with Node's built-in test runner).
+
+// The names are the ones FPL uses in its data.
+const CHIPS = {
+  wildcard: "Wildcard",
+  freehit: "Free Hit",
+  bboost: "Bench Boost",
+  "3xc": "Triple Captain",
+};
+
+// Each set has all 4 chips, once. A chip you do not use in its set is lost.
+const CHIP_SETS = [
+  { number: 1, from: 1, to: 19 },
+  { number: 2, from: 20, to: 38 },
+];
+const NOT_IN_GAMEWEEK_1 = ["wildcard", "freehit"]; // transfers are already free before the season starts
+
+const chipSet = (gw) => CHIP_SETS.find((set) => gw >= set.from && gw <= set.to) || null;
+
+// Why you can't play this chip in this gameweek, or null if you can.
+// used: every other chip you have played or planned, [{ name, event }] (event = the gameweek, like FPL's data).
+function chipProblem(name, gw, used) {
+  const set = chipSet(gw);
+  if (!CHIPS[name] || !set) return "This chip does not exist.";
+  if (gw === 1 && NOT_IN_GAMEWEEK_1.includes(name)) return `You can't play ${CHIPS[name]} in GW1.`;
+  const sameWeek = used.find((chip) => chip.event === gw);
+  if (sameWeek) return `Only one chip per gameweek: GW${gw} already has ${CHIPS[sameWeek.name]}.`;
+  const before = used.find((chip) => chip.name === name && chipSet(chip.event) === set);
+  if (before) return `${CHIPS[name]} is already used in GW${before.event}.`;
+  // Only possible around the change of sets: the first Free Hit in GW19 and the second in GW20
+  if (name === "freehit") {
+    const nextTo = used.find((chip) => chip.name === name && Math.abs(chip.event - gw) === 1);
+    if (nextTo) return `You can't play Free Hit two weeks in a row (GW${Math.min(gw, nextTo.event)} and GW${Math.max(gw, nextTo.event)}).`;
+  }
+  return null;
+}
+
+// The chips you can still play in this gameweek, e.g. ["bboost"].
+const chipsFor = (gw, used) => Object.keys(CHIPS).filter((name) => !chipProblem(name, gw, used));
+
+if (typeof module !== "undefined") {
+  module.exports = { CHIPS, CHIP_SETS, chipSet, chipProblem, chipsFor };
+}

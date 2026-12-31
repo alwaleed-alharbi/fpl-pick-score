@@ -822,9 +822,10 @@ function renderLeagues() {
 
 // ---------- pages ----------
 function showPage() {
-  const page = { "#/leagues": "leagues", "#/news": "news", "#/prices": "prices", "#/compare": "compare" }[location.hash] || "team";
+  const page = { "#/leagues": "leagues", "#/fixtures": "fixtures", "#/news": "news", "#/prices": "prices", "#/compare": "compare" }[location.hash] || "team";
   $("teamView").hidden = page !== "team";
   $("leaguesView").hidden = page !== "leagues";
+  $("fixturesView").hidden = page !== "fixtures";
   $("newsView").hidden = page !== "news";
   $("pricesView").hidden = page !== "prices";
   $("compareView").hidden = page !== "compare";
@@ -832,11 +833,15 @@ function showPage() {
   $("navPrices").classList.toggle("active", page === "prices");
   $("navTeam").classList.toggle("active", page === "team");
   $("navLeagues").classList.toggle("active", page === "leagues");
+  $("navFixtures").classList.toggle("active", page === "fixtures");
   $("navNews").classList.toggle("active", page === "news");
   const teamName = imported && imported.team_name;
   if (page === "leagues") {
     $("heroTitle").textContent = "Leagues";
     $("heroText").textContent = "Your rank in every league you play in.";
+  } else if (page === "fixtures") {
+    $("heroTitle").textContent = "Fixtures";
+    $("heroText").textContent = "Which teams have a good run coming? Easiest run first.";
   } else if (page === "prices") {
     $("heroTitle").textContent = "Price changes";
     $("heroText").textContent = "Players who may rise or fall in price soon. These are predictions from transfer trends, not facts.";
@@ -858,9 +863,79 @@ function showPage() {
   $("navTeam").textContent = teamName || "My Team";
   $("forgetTeam").hidden = !imported;
   if (page === "leagues") renderLeagues();
+  if (page === "fixtures") renderFixtures();
   if (page === "news") renderNews();
   if (page === "prices") renderPrices();
   if (page === "compare") renderCompare();
+}
+
+// ---------- fixtures page (issue #78) ----------
+let ticker = null; // the content of ticker.json, loaded the first time the page opens
+let tickerKind = "diff"; // "diff" (overall), "att" (attack) or "def" (defence)
+let tickerCount = 8; // how many gameweeks to show
+const TICKER_KINDS = {
+  diff: { label: "Overall", note: "FPL's own difficulty rating for each game." },
+  att: { label: "Attack", note: "How hard it is to score. Green is good for your midfielders and forwards." },
+  def: { label: "Defence", note: "How hard it is to keep a clean sheet. Green is good for your goalkeeper and defenders." },
+};
+const TICKER_COUNTS = [5, 8];
+const LEVEL_NAMES = ["", "Very easy", "Easy", "Medium", "Hard", "Very hard"];
+
+async function renderFixtures() {
+  const view = $("fixturesView");
+  if (!ticker) {
+    view.innerHTML = `<div class="notice">Loading fixtures...</div>`;
+    try {
+      const response = await fetch("data/ticker.json", { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      ticker = await response.json();
+    } catch (error) {
+      view.innerHTML = `<div class="notice">No fixture data yet. Run <code>python src/ticker/build_ticker.py</code> or wait for the daily refresh.</div>`;
+      return;
+    }
+  }
+  if (!ticker.gameweeks.length) {
+    view.innerHTML = `<div class="notice">No gameweeks left this season.</div>`;
+    return;
+  }
+  const button = (name, value, active, label) =>
+    `<button type="button" data-ticker-${name}="${value}" class="${active ? "active" : ""}" aria-pressed="${active}">${label}</button>`;
+  view.innerHTML = `
+    <section class="ticker-card">
+      <div class="ticker-controls">
+        <div class="plan-window" role="group" aria-label="Difficulty">
+          ${Object.entries(TICKER_KINDS).map(([kind, { label }]) => button("kind", kind, kind === tickerKind, label)).join("")}
+        </div>
+        <div class="plan-window" role="group" aria-label="Gameweeks to show">
+          ${TICKER_COUNTS.map((count) => button("count", count, count === tickerCount, `Next ${count}`)).join("")}
+        </div>
+      </div>
+      <p class="plan-note">${TICKER_KINDS[tickerKind].note}</p>
+      <div class="ticker-legend">
+        ${[1, 2, 3, 4, 5].map((level) => `<span><i class="level-${level}"></i>${LEVEL_NAMES[level]}</span>`).join("")}
+      </div>
+      <div class="ticker-scroll" tabindex="0" role="region" aria-label="Fixture grid">
+        <table class="ticker">
+          <thead><tr><th scope="col">Team</th>${ticker.gameweeks.slice(0, tickerCount).map((gw) => `<th scope="col">GW${gw}</th>`).join("")}</tr></thead>
+          <tbody>${tickerRows(ticker, tickerKind, tickerCount).map(tickerRowHtml).join("")}</tbody>
+        </table>
+      </div>
+    </section>`;
+}
+
+function tickerRowHtml(row) {
+  const team = teamsById[row.team_id];
+  return `<tr>
+    <th scope="row" title="${escapeHtml(team.team_name)}"><span class="ticker-team"><img src="${badgeUrl(team.team_code)}" alt="" loading="lazy">${escapeHtml(team.team_short)}</span></th>
+    ${row.cells.map((games) => `<td>${games.map(tickerGameHtml).join("") || `<span class="ticker-blank" title="No game">–</span>`}</td>`).join("")}
+  </tr>`;
+}
+
+function tickerGameHtml(game) {
+  const opponent = teamsById[game.opp];
+  const level = game[tickerKind];
+  const label = `${opponent.team_name} ${game.home ? "at home" : "away"}: ${LEVEL_NAMES[level]}`;
+  return `<span class="ticker-game level-${level}" title="${escapeHtml(label)}">${escapeHtml(opponent.team_short)} (${game.home ? "H" : "A"})</span>`;
 }
 
 // ---------- compare page ----------
@@ -1433,6 +1508,16 @@ function setupEvents() {
     else if (info) return openPlayerInfo(Number(info.dataset.info), null);
     else return;
     renderPrices();
+  });
+  $("fixturesView").addEventListener("click", (event) => {
+    const kind = event.target.closest("[data-ticker-kind]");
+    const count = event.target.closest("[data-ticker-count]");
+    if (kind) tickerKind = kind.dataset.tickerKind;
+    else if (count) tickerCount = Number(count.dataset.tickerCount);
+    else return;
+    renderFixtures();
+    const pressed = kind ? `[data-ticker-kind="${tickerKind}"]` : `[data-ticker-count="${tickerCount}"]`;
+    $("fixturesView").querySelector(pressed).focus(); // keep keyboard focus
   });
   $("compareView").addEventListener("click", (event) => {
     const pos = event.target.closest("[data-compare-pos]");

@@ -12,7 +12,7 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 2. **Transform:** clean it into SQL tables (DuckDB locally, Databricks later)
 3. **Score:** calculate a Pick Score weighted differently for GKP, DEF, MID and FWD
 4. **News:** collect press conferences, injury updates and leaks from open sources and label how reliable each one is
-5. **Display:** a website with your team on a pitch, player cards, a Compare page, transfer planner, league ranks and a News page
+5. **Display:** a website with your team on a pitch, player cards, a Compare page, a Fixtures page, transfer planner, league ranks and a News page
 
 ## Project structure
 | Folder | Purpose |
@@ -29,6 +29,7 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 | `src/export` | Writes the data the website reads (`web/data/players.json`), including the radar chart scores |
 | `src/server` | Small local server for the website and the FPL team import (`--lan` opens it on your phone over Wi-Fi) |
 | `src/prices` | Predicts price rises and falls from transfer trends (`web/data/prices.json`) |
+| `src/ticker` | Rates how hard every team's next 8 gameweeks are (`web/data/ticker.json`) |
 | `src/scoring/xpts.py` | Expected points (xPts) model that powers the transfer planner |
 | `src/backtest` | Tests how accurate xPts is on past gameweeks, and logs FPL's own prediction daily |
 | `src/odds` | Downloads betting odds and turns them into expected goals per team |
@@ -57,7 +58,7 @@ python src/transform/load_duckdb.py        # build the cleaned tables
 python src/scoring/build_pick_scores.py    # build the pick_scores table
 python src/export/export_web_data.py       # write the data file for the website
 python -m pytest -v                        # check the score rules
-node --test tests/*.test.js                # check the website rules (Compare page, team rules)
+node --test tests/*.test.js                # check the website rules (Compare page, team rules, fixture ticker)
 ```
 
 Or run all four steps at once:
@@ -346,6 +347,23 @@ The rule is `captainPicks()` in `web/compare.js`, tested in `tests/compare.test.
 11 starters, so both pages always name the same captain. It shows **C** and **V** with their next-gameweek xPts
 and the same reasons (fixture, double or blank gameweek, chance of playing, rotation risk); **Use suggestion**
 gives them the armbands. (Before #74 this tile used a Pick Score based captain score, which has been removed.)
+
+## How the Fixtures page works (issue #78)
+A grid of all 20 teams over the next 5 or 8 gameweeks, coloured from very easy to very hard, with the **easiest run at the top**. It starts from the next gameweek you can still change your team for.
+
+Each game has three difficulty levels from 1 (very easy) to 5 (very hard):
+
+| Switch | What it means | Where it comes from |
+|---|---|---|
+| **Overall** | How hard the game is in general | FPL's own difficulty rating |
+| **Attack** | How hard it is to score | Expected goals the opponent concedes per game, against the league average |
+| **Defence** | How hard it is to keep a clean sheet | Expected goals the opponent creates per game, against the league average |
+
+FPL's own attack and defence ratings are all 0 this season, so those two use the team strengths of the xPts model, including its home and away effect. An average game is 1.0: under 0.75 is level 1, 0.75-0.9 is 2, 0.9-1.1 is 3, 1.1-1.3 is 4 and above that is 5.
+
+**Sorting:** a level 1 game gives a team 5 points, down to 1 point for level 5, and the highest total is the easiest run. So a **double gameweek** counts twice, and a **blank gameweek** gives 0.
+
+The levels are built by `src/ticker/build_ticker.py` (tested in `tests/test_ticker.py`), which runs in the daily refresh. The sorting is in `web/ticker.js` (tested in `tests/ticker.test.js`).
 
 ## How the Price Changes page works
 

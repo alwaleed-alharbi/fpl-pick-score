@@ -658,10 +658,11 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
   .nav { flex: 1; justify-content: space-between; }
   .nav a { flex: 1; text-align: center; padding: 8px 6px; font-size: 0.85rem; }
 }
-/* five menu links on a small phone: tighter gaps and text, so no link is cut ("My T...") */
+/* six menu links on a small phone: tighter gaps and text, so no link is cut ("My T...") */
 @media (max-width: 420px) {
+  .appbar-inner { padding: 0 10px; gap: 8px; }
   .nav { gap: 0; }
-  .nav a { padding: 8px 2px; font-size: 0.76rem; letter-spacing: -0.01em; }
+  .nav a { flex: 1 1 auto; padding: 8px 2px; font-size: 0.74rem; letter-spacing: -0.01em; }
 }
 @media (max-width: 700px) {
   .news-top .news-time { flex-basis: 100%; text-align: left; }
@@ -693,3 +694,26 @@ button.ghost:hover { border-color: var(--brand); background: var(--tint); }
 .spot .pts { width: 100%; box-sizing: border-box; text-align: center; background: #fff; color: var(--muted); font-size: 0.68rem; font-weight: 800; padding: 0 6px 2px; }
 .plan-player span b { color: var(--brand); }
 .plan-why { display: block; margin-top: 3px; font-size: 0.76rem; color: var(--muted); font-weight: 600; }
+
+/* ---------- fixtures page: the ticker grid (issue #78) ---------- */
+.ticker-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow-2); padding: 16px; }
+.ticker-controls { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; }
+.ticker-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 12px; font-size: 0.78rem; font-weight: 600; color: var(--muted); }
+.ticker-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.ticker-legend i { width: 14px; height: 14px; border-radius: 4px; }
+.ticker-scroll { overflow-x: auto; }
+.ticker { width: 100%; border-collapse: separate; border-spacing: 4px; font-size: 0.8rem; }
+.ticker thead th { padding: 4px; font-size: 0.72rem; font-weight: 700; color: var(--muted); }
+.ticker th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); text-align: left; }
+.ticker-team { display: flex; align-items: center; gap: 8px; padding-right: 8px; font-weight: 800; }
+.ticker-team img { flex: none; width: 24px; height: 24px; object-fit: contain; }
+.ticker td { padding: 0; min-width: 76px; text-align: center; }
+.ticker-game, .ticker-blank { display: block; padding: 8px 4px; border-radius: 8px; font-weight: 700; white-space: nowrap; }
+.ticker-game + .ticker-game { margin-top: 3px; } /* double gameweek: two games in one cell */
+.ticker-blank { color: var(--muted); background: var(--bg); }
+/* 1 = very easy ... 5 = very hard; text and background always have strong contrast */
+.level-1 { background: #147a47; color: #fff; }
+.level-2 { background: #a9e0bf; color: var(--ink); }
+.level-3 { background: #e3e8e3; color: var(--ink); }
+.level-4 { background: #f5b5af; color: var(--ink); }
+.level-5 { background: #b3312c; color: #fff; }

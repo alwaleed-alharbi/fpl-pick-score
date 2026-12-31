@@ -523,6 +523,24 @@ a.league-card:hover, a.league-card:focus-visible { border-color: var(--brand-3);
 .table-team { width: 100%; overflow-wrap: anywhere; }
 .table-team small { display: block; color: var(--muted); }
 .league-table tr.mine td { background: #eefac9; }
+.league-table tbody tr { cursor: pointer; }
+.league-table tbody tr:hover td { background: var(--tint); }
+.table-team a { color: inherit; font-weight: 800; text-decoration: none; }
+.league-table tr:hover .table-team a { text-decoration: underline; }
+/* a rival's team */
+.league-summary .value small { font-size: 0.8rem; color: var(--hard); }
+.versus { margin-bottom: 20px; padding: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow-1); }
+.versus h2 { margin: 0 0 6px; font-size: 1.1rem; color: var(--brand); overflow-wrap: anywhere; }
+.versus p { margin: 0 0 14px; }
+.versus-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+.versus h3 { margin: 0 0 8px; font-size: 0.8rem; color: var(--muted); }
+.versus ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.versus li { padding: 5px 10px; border-radius: 999px; background: var(--tint); font-size: 0.85rem; font-weight: 700; }
+.versus li[data-info] { cursor: pointer; }
+.versus li small { font-weight: 500; color: var(--muted); }
+.versus .only-theirs li, .spot.only-theirs .name, .only-key { background: var(--accent); }
+.rival-key { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.only-key { width: 18px; height: 12px; border-radius: 4px; }
 .move.up { color: var(--easy); }
 .move.down { color: var(--hard); }
 .move.same { color: #8a968f; }

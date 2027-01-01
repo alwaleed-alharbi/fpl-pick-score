@@ -110,6 +110,14 @@ function gameLineups(game, players, teamOf, positionOf) {
   return { home: lineup(game.home.team_id), away: lineup(game.away.team_id) };
 }
 
+// The predicted 11 of a club from data/lineups.json, as rows of [{ player_id, sure }], goalkeeper first.
+// null when there is no prediction for this gameweek, or when we don't know one of the players.
+function predictedRows(file, gameweek, teamId, positionOf) {
+  const eleven = file?.gameweek === gameweek ? file.teams?.[teamId] : null;
+  if (!eleven || eleven.some((player) => !positionOf(player.player_id))) return null;
+  return ["GKP", "DEF", "MID", "FWD"].map((line) => eleven.filter((player) => positionOf(player.player_id) === line));
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { gameState, nextRefresh, lineupsMayBeOut, gameBonus, livePoints, pickMultiplier, teamLivePoints, bestPlayers, gameLineups };
+  module.exports = { gameState, nextRefresh, lineupsMayBeOut, gameBonus, livePoints, pickMultiplier, teamLivePoints, bestPlayers, gameLineups, predictedRows };
 }

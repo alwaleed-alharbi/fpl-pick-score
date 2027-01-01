@@ -1641,26 +1641,53 @@ function renderLiveGame(gameweek, gameId) {
     const game = live.games.find((g) => g.id === gameId);
     if (!game) throw new Error("This game is not in this gameweek.");
     const extras = lineupsMayBeOut(game, Date.now()) ? await matchExtras(game, live) : null;
+    const file = gameState(game) === "soon" ? await loadPredictions() : null;
     const back = `<a class="back-link" href="#/live/${gameweek}">‹ All games of GW${gameweek}</a>`;
-    return { html: back + gamePageHtml(game, live, mine, extras), games: [game], wantLineups: true };
+    return { html: back + gamePageHtml(game, live, mine, extras, file), games: [game], wantLineups: true };
   });
 }
 
 const playerName = (id) => escapeHtml(playersById[id]?.name ?? "Unknown player");
 
+// The predicted lineups, made once a day (src/lineups). The page also works without the file.
+let predictions = null;
+async function loadPredictions() {
+  if (predictions) return predictions;
+  const response = await fetch("data/lineups.json", { cache: "no-store" }).catch(() => null);
+  predictions = response?.ok ? await response.json().catch(() => null) : null;
+  return predictions;
+}
+
+// A prediction in the same shape as the real lineup (see espnLineup), or null
+function predictedLineup(gameweek, teamId, file) {
+  const rows = predictedRows(file, gameweek, teamId, positionOfPlayer);
+  if (!rows) return null;
+  const person = ({ player_id, sure }) => ({ id: player_id, name: playersById[player_id].name, sure });
+  return { predicted: true, formation: null, rows: rows.map((row) => row.map(person)), subs: [], bench: [] };
+}
+
 let lastGameShown = null; // the entrance animation plays once for each game, not on every update
 
-function gamePageHtml(game, live, mine, extras) {
+const PREDICTED_NOTE = `
+  <div class="guess-note"><strong>Predicted lineups are our guess</strong>
+    <p>They come from the last 3 games and FPL's injury news. In our test on old games, about 9 of the 11 players were right. The real lineup replaces the guess when the club announces it, about an hour before kickoff.</p>
+  </div>`;
+const SURE_TEXT = { likely: "Likely", probably: "Probably", unsure: "Not sure" };
+
+function gamePageHtml(game, live, mine, extras, file) {
   const isNew = lastGameShown !== game.id;
   lastGameShown = game.id;
   const scoreboard = scoreboardHtml(game, isNew, extras);
   if (gameState(game) === "soon") {
-    if (!extras?.lineups.home && !extras?.lineups.away) {
+    const lineupOf = (side) => extras?.lineups[side] ?? predictedLineup(live.gameweek, game[side].team_id, file);
+    const lineups = { home: lineupOf("home"), away: lineupOf("away") };
+    if (!lineups.home && !lineups.away) {
       return `${scoreboard}<div class="notice">The lineups show here when the clubs announce them, about an hour before kickoff. Everything else starts with the game.</div>`;
     }
-    const lineup = (side) => (extras.lineups[side] ? lineupHtml(game, side, extras.lineups[side], mine) : "");
-    return `${scoreboard}<div class="game-lineups">${lineup("home")}${lineup("away")}</div>
-      <p class="league-note">${mine ? `<span class="only-key"></span> Your player. ` : ""}Lineups come from ESPN.</p>`;
+    const lineup = (side) => (lineups[side] ? lineupHtml(game, side, lineups[side], mine) : "");
+    const isGuess = lineups.home?.predicted || lineups.away?.predicted;
+    return `${scoreboard}${isGuess ? PREDICTED_NOTE : ""}<div class="game-lineups">${lineup("home")}${lineup("away")}</div>
+      <p class="league-note">${mine ? `<span class="only-key"></span> Your player. ` : ""}${isGuess ? "Players in a predicted lineup stand in their FPL position." : "Lineups come from ESPN."}</p>`;
   }
   const bonus = gameBonus(game);
   const fromFpl = gameLineups(game, live.players, (id) => playersById[id]?.team_id, positionOfPlayer);
@@ -1840,7 +1867,7 @@ function lineupHtml(game, side, lineup, mine, pointsOf) {
   const myPick = (id) => (id ? mine?.picks.find((pick) => pick.player_id === id) : null);
   const info = (id) => (id ? `data-info="${id}"` : "");
   const points = (id) => (pointsOf ? `${pointsOf(id) ?? "–"} pts` : "");
-  const spot = ({ id, name, off }) => {
+  const spot = ({ id, name, off, sure }) => {
     const pick = myPick(id);
     return `
       <div class="spot ${pick ? "only-theirs" : ""}" ${info(id)}>
@@ -1849,6 +1876,7 @@ function lineupHtml(game, side, lineup, mine, pointsOf) {
         <img class="shirt" src="${shirtUrl(team.team_code)}" alt="">
         <div class="name">${escapeHtml(name)}</div>
         ${pointsOf ? `<div class="info">${points(id)}</div>` : ""}
+        ${sure ? `<div class="info sure-${sure}">${SURE_TEXT[sure]}</div>` : ""}
       </div>`;
   };
   const sub = ({ id, name, on, replaced, played }) => `
@@ -1857,8 +1885,8 @@ function lineupHtml(game, side, lineup, mine, pointsOf) {
   const bench = ({ id, name }) => `<span class="${myPick(id) ? "mine" : ""}" ${info(id)}>${escapeHtml(name)}</span>`;
   return `
     <section class="game-lineup">
-      <h2><img src="${badgeUrl(team.team_code)}" alt="">${escapeHtml(team.team_name)}${lineup.formation ? `<em>${escapeHtml(lineup.formation)}</em>` : ""}</h2>
-      <div class="pitch">${lineup.rows.map((line) => `<div class="row">${line.map(spot).join("")}</div>`).join("")}</div>
+      <h2><img src="${badgeUrl(team.team_code)}" alt="">${escapeHtml(team.team_name)}${lineup.formation ? `<em>${escapeHtml(lineup.formation)}</em>` : ""}${lineup.predicted ? `<em class="guess">Predicted</em>` : ""}</h2>
+      <div class="pitch ${lineup.predicted ? "guess" : ""}">${lineup.rows.map((line) => `<div class="row">${line.map(spot).join("")}</div>`).join("")}</div>
       ${lineup.rows.flat().length < 11 ? `<p class="league-note">Some players are missing here, for example because they have changed club since.</p>` : ""}
       ${pointsOf ? `<h3>Came on</h3><ul class="game-subs">${lineup.subs.map(sub).join("") || "<li>Nobody yet</li>"}</ul>` : ""}
       ${lineup.bench.length ? `<h3>${pointsOf ? "Stayed on the bench" : "On the bench"}</h3><div class="game-bench">${lineup.bench.map(bench).join("")}</div>` : ""}

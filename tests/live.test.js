@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const {
-  gameState, nextRefresh, lineupsMayBeOut, gameBonus, livePoints, teamLivePoints, bestPlayers, gameLineups,
+  gameState, nextRefresh, lineupsMayBeOut, gameBonus, livePoints, teamLivePoints, bestPlayers, gameLineups, predictedRows,
 } = require("../web/live.js");
 
 const NAMES = ["goals_scored", "assists", "own_goals", "penalties_saved", "penalties_missed",
@@ -112,4 +112,16 @@ test("live: lineups have the starters by position and the players who came on", 
   assert.deepStrictEqual([ids(home.GKP), ids(home.DEF), ids(home.MID), ids(home.FWD)], [[1], [5], [2], []]);
   assert.deepStrictEqual(ids(home.subs), [4, 3]); // most minutes first
   assert.deepStrictEqual(ids(away.FWD), [7]);
+});
+
+test("live: a predicted lineup is only used for its own gameweek and with known players", () => {
+  const player = (player_id) => ({ player_id, score: 0.9, sure: "likely" });
+  const file = { gameweek: 19, teams: { 10: [player(1), player(2), player(3)] } };
+  const positionOf = (id) => ({ 1: "GKP", 2: "MID", 3: "DEF" })[id];
+  const ids = (rows) => rows.map((row) => row.map((p) => p.player_id));
+  assert.deepStrictEqual(ids(predictedRows(file, 19, 10, positionOf)), [[1], [3], [2], []]);
+  assert.strictEqual(predictedRows(file, 20, 10, positionOf), null); // an old prediction
+  assert.strictEqual(predictedRows(file, 19, 20, positionOf), null); // no prediction for this club
+  assert.strictEqual(predictedRows(file, 19, 10, (id) => (id === 2 ? undefined : "DEF")), null);
+  assert.strictEqual(predictedRows(null, 19, 10, positionOf), null);
 });

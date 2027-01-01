@@ -1413,6 +1413,27 @@ async function loadIntoLeagues(back, what, getHtml) {
   }
 }
 
+// The teams of everyone in a league, for the live table (issue #94). The rules are in web/liverank.js.
+// Teams can't change after the deadline, so they stay in this browser until the next gameweek.
+const LEAGUE_TEAMS_KEY = "fpl-pick-score-league-teams"; // { gameweek, teams: { team_id: team } }
+
+async function leagueTeams(managers, gameweek, onProgress) {
+  const old = readJson(LEAGUE_TEAMS_KEY, null);
+  const saved = old?.gameweek === gameweek ? old.teams : {};
+  const ask = async (id) => {
+    const { points, transfers_cost, total_points, chip, picks, ...team } = await askHelper(`rival/${id}`);
+    return { gameweek: team.gameweek, points, transfers_cost, total_points, chip, picks }; // only what the rules need
+  };
+  const teams = await loadTeams({ ids: managers.map((m) => m.team_id), gameweek, saved, ask, onProgress });
+  const fresh = [...teams].filter(([, team]) => team.gameweek === gameweek);
+  try {
+    localStorage.setItem(LEAGUE_TEAMS_KEY, JSON.stringify({ gameweek, teams: { ...saved, ...Object.fromEntries(fresh) } }));
+  } catch (error) {
+    // the browser's storage is full or off: it still works, it only has to ask again next time
+  }
+  return teams;
+}
+
 function renderLeague(leagueId) {
   const back = `<a class="back-link" href="#/leagues">‹ All my leagues</a>`;
   return loadIntoLeagues(back, "the league", async () => leagueTableHtml(await askHelper(`league/${leagueId}`)));

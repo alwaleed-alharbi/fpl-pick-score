@@ -1,7 +1,7 @@
 // Tests for the live league table in web/liverank.js. Run with: node --test tests/*.test.js
 const test = require("node:test");
 const assert = require("node:assert");
-const { pointsBefore, liveTable, myGaps } = require("../web/liverank.js");
+const { AT_ONCE, pointsBefore, liveTable, myGaps, isLeagueLive, loadTeams } = require("../web/liverank.js");
 
 const GW = 19;
 const totals = new Map([[1, { points: 10 }], [2, { points: 3 }], [3, { points: 6 }]]);
@@ -54,4 +54,52 @@ test("live rank: my gaps to the leader, the manager above and the one below", ()
   assert.deepStrictEqual([first.toLeader, first.above, first.toBelow], [0, null, 10]);
   assert.strictEqual(myGaps(rows, 5).below, null);
   assert.strictEqual(myGaps(rows, 99), null);
+});
+
+test("live rank: only between the first kickoff and FPL's last check", () => {
+  const game = (started, confirmed) => ({ started, confirmed });
+  assert.ok(!isLeagueLive([game(false, false), game(false, false)])); // before the gameweek
+  assert.ok(isLeagueLive([game(true, false), game(false, false)]));
+  assert.ok(isLeagueLive([game(true, true), game(false, false)])); // Friday is done, Saturday is still to come
+  assert.ok(!isLeagueLive([game(true, true), game(true, true)])); // FPL's own table is right now
+  assert.ok(!isLeagueLive([]));
+});
+
+test("load teams: a saved team is not asked again, but one from an old gameweek is", async () => {
+  const asked = [];
+  const saved = { 1: { gameweek: 19, name: "saved" }, 2: { gameweek: 18 } };
+  const ask = async (id) => { asked.push(id); return { gameweek: 19, name: "new" }; };
+  const teams = await loadTeams({ ids: [1, 2, 3], gameweek: 19, saved, ask });
+  assert.deepStrictEqual(asked, [2, 3]);
+  assert.deepStrictEqual([teams.get(1).name, teams.get(2).name, teams.size], ["saved", "new", 3]);
+});
+
+test("load teams: never more than a few at once", async () => {
+  let now = 0;
+  let most = 0;
+  const ask = async () => {
+    most = Math.max(most, ++now);
+    await new Promise((done) => setTimeout(done, 1));
+    now -= 1;
+    return { gameweek: 19 };
+  };
+  const ids = Array.from({ length: 50 }, (_, i) => i + 1);
+  const progress = [];
+  const teams = await loadTeams({ ids, gameweek: 19, ask, onProgress: (ready) => progress.push(ready) });
+  assert.strictEqual(most, AT_ONCE);
+  assert.deepStrictEqual([teams.size, progress.at(-1)], [50, 50]);
+});
+
+test("load teams: one failure is left out, and the others still count", async () => {
+  const ask = async (id) => { if (id === 2) throw new Error("no team"); return { gameweek: 19 }; };
+  const teams = await loadTeams({ ids: [1, 2, 3, 4], gameweek: 19, ask });
+  assert.deepStrictEqual([...teams.keys()].sort(), [1, 3, 4]);
+});
+
+test("load teams: stops asking when everything fails", async () => {
+  let asked = 0;
+  const ask = async () => { asked += 1; throw new Error("down"); };
+  const teams = await loadTeams({ ids: Array.from({ length: 50 }, (_, i) => i), gameweek: 19, ask });
+  assert.strictEqual(teams.size, 0);
+  assert.ok(asked <= AT_ONCE + 3);
 });

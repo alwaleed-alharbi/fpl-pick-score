@@ -53,6 +53,44 @@ function myGaps(table, teamId) {
   };
 }
 
+// ---------- when and how to load ----------
+// Is there something to estimate? Only from the first kickoff until FPL has confirmed every game.
+// After that FPL's own table is right, and before it nothing has changed.
+const isLeagueLive = (games) => games.some((game) => game.started) && !games.every((game) => game.confirmed);
+
+const AT_ONCE = 4; // ask for a few teams at the same time, so FPL does not get 50 questions in one second
+const GIVE_UP_AFTER = 3; // this many failures in a row: the helper or FPL is probably down, so stop asking
+
+// Load the teams of a league: Map(team_id -> team). A team that fails is left out, and the others still count.
+//   ids:   the managers we need
+//   saved: teams we already have, { team_id: team }. Nobody can change his team after the deadline, so a team
+//          from this gameweek is never asked again.
+//   ask:   async (team_id) => team
+//   onProgress: called with (how many are ready, how many we need)
+async function loadTeams({ ids, gameweek, saved = {}, ask, onProgress = () => {} }) {
+  const teams = new Map();
+  const waiting = [];
+  for (const id of ids) {
+    if (saved[id]?.gameweek === gameweek) teams.set(id, saved[id]);
+    else waiting.push(id);
+  }
+  let failures = 0;
+  async function worker() {
+    while (waiting.length && failures < GIVE_UP_AFTER) {
+      const id = waiting.shift();
+      try {
+        teams.set(id, await ask(id));
+        failures = 0;
+      } catch (error) {
+        failures += 1;
+      }
+      onProgress(teams.size, ids.length);
+    }
+  }
+  await Promise.all(Array.from({ length: AT_ONCE }, worker));
+  return teams;
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { pointsBefore, liveTable, myGaps };
+  module.exports = { AT_ONCE, pointsBefore, liveTable, myGaps, isLeagueLive, loadTeams };
 }

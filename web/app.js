@@ -1506,9 +1506,11 @@ function comparisonHtml({ both, onlyMine, onlyTheirs, captains }, me, rival) {
 function showPage() {
   // "#/leagues/751371/team/851185" -> page "leagues", league 751371, the team of manager 851185
   // "#/live/18/game/176" -> page "live", gameweek 18, game 176
+  // "#/player/366" -> page "player", player 366
   const [, name, firstId, , secondId] = location.hash.split("/");
   const isId = (text) => /^\d{1,9}$/.test(text || "");
-  const page = ["live", "leagues", "fixtures", "news", "prices", "compare"].includes(name) ? name : "team";
+  document.title = "FPL Pick Score";
+  const page = ["live", "leagues", "fixtures", "news", "prices", "compare", "player"].includes(name) ? name : "team";
   $("teamView").hidden = page !== "team";
   $("liveView").hidden = page !== "live";
   $("leaguesView").hidden = page !== "leagues";
@@ -1516,6 +1518,7 @@ function showPage() {
   $("newsView").hidden = page !== "news";
   $("pricesView").hidden = page !== "prices";
   $("compareView").hidden = page !== "compare";
+  $("playerView").hidden = page !== "player";
   $("navCompare").classList.toggle("active", page === "compare");
   $("navPrices").classList.toggle("active", page === "prices");
   $("navTeam").classList.toggle("active", page === "team");
@@ -1553,9 +1556,9 @@ function showPage() {
   }
   $("navTeam").textContent = teamName || "My Team";
   $("forgetTeam").hidden = !imported;
-  document.querySelector(".nav a.active").scrollIntoView({ block: "nearest", inline: "nearest" }); // the menu scrolls on a phone
+  document.querySelector(".nav a.active")?.scrollIntoView({ block: "nearest", inline: "nearest" }); // the menu scrolls on a phone
   const isGame = page === "live" && isId(firstId) && isId(secondId);
-  document.querySelector(".page-head").classList.toggle("compact", isGame); // the scoreboard is the title there
+  document.querySelector(".page-head").classList.toggle("compact", isGame || page === "player"); // these pages have their own title
   $("alertsPanel").hidden = page !== "live" || isGame;
   if (page === "live" && !isGame) renderAlertsPanel();
   if (isGame) renderLiveGame(Number(firstId), Number(secondId));
@@ -1567,6 +1570,113 @@ function showPage() {
   if (page === "news") renderNews();
   if (page === "prices") renderPrices();
   if (page === "compare") renderCompare();
+  if (page === "player") renderPlayer(Number(firstId));
+}
+
+// ---------- player page (issue #93) ----------
+// The rules and the sizes of the chart are in web/player.js.
+const POSITION_NAMES = { GKP: "Goalkeeper", DEF: "Defender", MID: "Midfielder", FWD: "Forward" };
+let gamesFile = null; // everybody's last games, loaded when you open the first player page
+async function loadGames() {
+  if (gamesFile) return gamesFile;
+  const response = await fetch("data/games.json", { cache: "no-store" }).catch(() => null);
+  gamesFile = response?.ok ? await response.json().catch(() => null) : null;
+  return gamesFile;
+}
+
+async function renderPlayer(id) {
+  const view = $("playerView");
+  const here = location.hash;
+  const player = playersById[id];
+  const back = `<button type="button" class="back-link" data-back="1">‹ Back</button>`;
+  if (!player) {
+    view.innerHTML = `${back}<div class="notice">We don't know this player.</div>`;
+    return;
+  }
+  document.title = `${player.name} · FPL Pick Score`;
+  view.innerHTML = `${back}${playerHeadHtml(player)}<section class="player-card" id="playerForm"><div class="notice" role="status">Loading his games...</div></section>`;
+  const file = await loadGames();
+  if (location.hash !== here) return; // you left the page meanwhile
+  const rows = playerGames(file, id);
+  $("playerForm").innerHTML = rows.length ? formHtml(rows) : `<h2>Form</h2><p class="plan-note">${file ? "He has not played this season." : "His games are not here yet. Try again later."}</p>`;
+  if (rows.length) drawFormChart(rows);
+}
+
+function playerHeadHtml(player) {
+  const team = teamsById[player.team_id];
+  const stat = (value, label) => `<div><strong>${value}</strong><span>${label}</span></div>`;
+  return `
+    <section class="star player-head" style="--club:${clubColor(team)}">
+      <img class="star-photo" src="${photoUrl(player.player_code)}" alt="">
+      <div class="star-text">
+        <span class="star-label">${escapeHtml(team.team_name)} · ${POSITION_NAMES[player.position]}</span>
+        <h2>${escapeHtml(player.name)}</h2>
+        <div class="star-stats">
+          ${stat(`£${player.price.toFixed(1)}m`, "Price")}${stat(player.total_points, "Points")}${stat(ppgText(player), "Per game")}${stat(scoreText(player), "Pick Score")}
+        </div>
+      </div>
+    </section>`;
+}
+
+const FORM_WORDS = { better: "better than expected", worse: "worse than expected", same: "about as expected" };
+
+function formHtml(rows) {
+  const form = formSummary(rows);
+  const summary = form ? `<p class="form-summary"><strong>${form.points} points, ${form.expected.toFixed(0)} expected.</strong> In the last ${form.gameweeks} gameweeks he did ${FORM_WORDS[form.verdict]}, and played in ${form.played} of them.</p>` : "";
+  return `
+    <h2>Points and expected points</h2>
+    ${summary}
+    <ul class="chart-key"><li><i class="key-bar"></i>Real points</li><li><i class="key-line"></i>Expected points (xPts)</li></ul>
+    <div id="formChart"></div>
+    <p class="chart-read" id="chartRead" aria-live="polite">Tap a gameweek to see its numbers.</p>
+    <p class="plan-note">We worked out the expected points again later, using only the games before each gameweek. They don't know the injury news of that time.</p>`;
+}
+
+// "FUL (A)", or both games of a double gameweek
+const opponentsText = (games) => games.map(([team, home]) => `${teamsById[team].team_short} (${home ? "H" : "A"})`).join(" + ");
+
+function gameweekText({ gw, games, points, xpts, minutes }) {
+  const expected = xpts === null ? "" : `, ${xpts.toFixed(1)} expected`;
+  return `Gameweek ${gw}, ${opponentsText(games)}: ${points} point${points === 1 ? "" : "s"}${expected}. ${minutes ? `He played ${minutes} minutes.` : "He didn't play."}`;
+}
+
+let chartRows = []; // to draw the chart again when the window changes its size
+function drawFormChart(rows = chartRows) {
+  const box = $("formChart");
+  chartRows = rows;
+  if (!box || !box.clientWidth) return;
+  const width = box.clientWidth;
+  const height = width < 500 ? 230 : 290;
+  const { ticks, zero, bars, line, best } = formChart(rows, width, height);
+  const column = (bar, i) => {
+    const { row } = bar;
+    const short = row.games.length > 1 ? "2 games" : teamsById[row.games[0][0]].team_short;
+    return `
+      <g class="chart-column" tabindex="0" role="img" aria-label="${escapeHtml(gameweekText(row))}" data-column="${i}">
+        <rect class="chart-hit" x="${bar.left}" y="0" width="${bar.slot}" height="${height}"/>
+        ${bar.height ? `<path class="chart-bar" d="${barPath(bar, row.points < 0)}"/>` : ""}
+        ${i === best ? `<text class="chart-best" x="${bar.middle}" y="${bar.y - 7}">${row.points}</text>` : ""}
+        <text class="chart-gw" x="${bar.middle}" y="${height - 21}">${width < 500 ? "" : "GW"}${row.gw}</text>
+        <text class="chart-opp" x="${bar.middle}" y="${height - 5}">${short}</text>
+      </g>`;
+  };
+  box.innerHTML = `
+    <svg class="form-chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="group" aria-label="Points and expected points for each gameweek">
+      ${ticks.map((t) => `<line class="chart-grid" x1="28" x2="${width}" y1="${t.y}" y2="${t.y}"/><text class="chart-tick" x="20" y="${t.y + 4}">${t.value}</text>`).join("")}
+      ${bars.map(column).join("")}
+      <line class="chart-zero" x1="28" x2="${width}" y1="${zero}" y2="${zero}"/>
+      <polyline class="chart-line" points="${line.map((point) => point.join(",")).join(" ")}"/>
+      ${line.map(([x, y]) => `<circle class="chart-dot" cx="${x}" cy="${y}" r="5"/>`).join("")}
+    </svg>`;
+}
+
+// Point at, tap or tab to a gameweek: it lights up, and its numbers are under the chart
+function readColumn(event) {
+  const column = event.target.closest("[data-column]");
+  if (!column) return;
+  $("playerView").querySelectorAll(".chart-column.on").forEach((c) => c.classList.remove("on"));
+  column.classList.add("on");
+  $("chartRead").textContent = gameweekText(chartRows[column.dataset.column]);
 }
 
 // ---------- live page (issue #86) ----------
@@ -2950,6 +3060,13 @@ function setupEvents() {
     save();
     render();
   });
+  for (const type of ["mouseover", "focusin", "click"]) $("playerView").addEventListener(type, readColumn);
+  $("playerView").addEventListener("click", (event) => {
+    if (!event.target.closest("[data-back]")) return;
+    if (history.length > 1) history.back();
+    else location.hash = "#/";
+  });
+  window.addEventListener("resize", () => drawFormChart());
   $("rateTeam").addEventListener("click", (event) => {
     const button = event.target.closest("[data-fix]");
     if (button) useFix(button.dataset);
@@ -2965,7 +3082,7 @@ function setupEvents() {
   });
   window.addEventListener("hashchange", () => {
     showPage();
-    if (/^#\/(leagues|live)/.test(location.hash)) window.scrollTo(0, 0); // a new table or game starts at the top
+    if (/^#\/(leagues|live|player)/.test(location.hash)) window.scrollTo(0, 0); // a new table or game starts at the top
   });
 }
 

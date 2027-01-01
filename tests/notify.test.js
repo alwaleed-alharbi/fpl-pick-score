@@ -1,7 +1,7 @@
 // Tests for the alert rules in web/notify.js. Run with: node --test tests/*.test.js
 const test = require("node:test");
 const assert = require("node:assert");
-const { ALERT_TYPES, takeSnapshot, findAlerts, lineupAlerts, chosenAlerts, alertText } = require("../web/notify.js");
+const { ALERT_TYPES, takeSnapshot, findAlerts, lineupAlerts, cleanChoices, chosenAlerts, alertText } = require("../web/notify.js");
 
 const MINE = [1, 2];
 // A live answer with one game. events: { goals_scored: [[playerId, count]], ... }
@@ -61,6 +61,16 @@ test("notify: tells me who is not starting, but only when we are sure", () => {
 test("notify: only the kinds I switched on", () => {
   const alerts = [{ type: "goal" }, { type: "assist" }, { type: "red_card" }];
   assert.deepStrictEqual(chosenAlerts(alerts, { assist: false }).map((a) => a.type), ["goal", "red_card"]);
+});
+
+test("notify: alerts start switched off, and broken saved choices are repaired", () => {
+  const fresh = cleanChoices(null);
+  assert.strictEqual(fresh.on, false);
+  assert.deepStrictEqual(Object.keys(fresh.types), Object.keys(ALERT_TYPES));
+  assert.ok(Object.values(fresh.types).every((value) => value === true));
+  const saved = cleanChoices({ on: true, types: { assist: false, something_old: true } });
+  assert.deepStrictEqual([saved.on, saved.types.assist, saved.types.goal, "something_old" in saved.types], [true, false, true, false]);
+  assert.strictEqual(cleanChoices({ on: "yes", types: 5 }).on, false);
 });
 
 test("notify: the text of an alert", () => {

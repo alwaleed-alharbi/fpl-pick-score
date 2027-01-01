@@ -74,6 +74,13 @@ function lineupAlerts(gameId, lineup, clubIds) {
     .map((id) => ({ type: "not_starting", player_id: id, game_id: gameId, total: 1, on_bench: has(bench, id) }));
 }
 
+// My choices as they were saved in the browser. They start switched off, with every kind ticked.
+// Saved data can be old or broken, so we build a clean answer: { on, types: { goal: true, ... } }
+function cleanChoices(saved) {
+  const types = Object.keys(ALERT_TYPES).map((type) => [type, saved?.types?.[type] !== false]);
+  return { on: saved?.on === true, types: Object.fromEntries(types) };
+}
+
 // Only the kinds I have switched on. choices: { goal: true, assist: false, ... }; a missing kind is on.
 const chosenAlerts = (alerts, choices) => alerts.filter((alert) => choices[alert.type] !== false);
 
@@ -85,5 +92,5 @@ function alertText(alert, name) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { ALERT_TYPES, takeSnapshot, findAlerts, lineupAlerts, chosenAlerts, alertText };
+  module.exports = { ALERT_TYPES, takeSnapshot, findAlerts, lineupAlerts, cleanChoices, chosenAlerts, alertText };
 }

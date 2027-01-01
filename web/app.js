@@ -1441,6 +1441,8 @@ function showPage() {
   document.querySelector(".nav a.active").scrollIntoView({ block: "nearest", inline: "nearest" }); // the menu scrolls on a phone
   const isGame = page === "live" && isId(firstId) && isId(secondId);
   document.querySelector(".page-head").classList.toggle("compact", isGame); // the scoreboard is the title there
+  $("alertsPanel").hidden = page !== "live" || isGame;
+  if (page === "live" && !isGame) renderAlertsPanel();
   if (isGame) renderLiveGame(Number(firstId), Number(secondId));
   else if (page === "live") renderLive(isId(firstId) ? Number(firstId) : null);
   if (page === "leagues" && isId(firstId) && isId(secondId)) renderRival(firstId, secondId);
@@ -1462,6 +1464,37 @@ const CLUB_COLORS = {
 const clubColor = (team) => CLUB_COLORS[team.team_short] || "#1d7050";
 const gameColors = (game) =>
   `--home:${clubColor(teamsById[game.home.team_id])};--away:${clubColor(teamsById[game.away.team_id])}`;
+
+// Alerts for my players (issue #89). The rules are in web/notify.js. The panel is outside #liveView,
+// because that part is drawn again every minute and would lose your place.
+const ALERTS_KEY = "fpl-pick-score-alerts-v1";
+let alertChoices = cleanChoices(readJson(ALERTS_KEY, null));
+
+function renderAlertsPanel() {
+  const { on, types } = alertChoices;
+  const kinds = Object.entries(ALERT_TYPES).map(([type, [, label]]) =>
+    `<label><input type="checkbox" data-alert="${type}"${types[type] ? " checked" : ""}> ${label}</label>`).join("");
+  $("alertsPanel").innerHTML = `
+    <div class="alerts-head">
+      <div><h2>Alerts for my players</h2>
+        <p>${imported ? "Only while this app is open. They can come a minute or more after the real moment."
+          : `<a href="#/">Import your team</a> first, so we know who your players are.`}</p></div>
+      <label class="switch"><input type="checkbox" id="alertsOn" role="switch" aria-label="Alerts for my players"${on && imported ? " checked" : ""}${imported ? "" : " disabled"}><span></span></label>
+    </div>
+    ${on && imported ? `<div class="alerts-kinds" role="group" aria-label="Kinds of alerts">${kinds}</div>` : ""}`;
+}
+
+function onAlertChoice(event) {
+  const { id, checked, dataset } = event.target;
+  if (id === "alertsOn") alertChoices.on = checked;
+  else if (dataset.alert) alertChoices.types[dataset.alert] = checked;
+  else return;
+  localStorage.setItem(ALERTS_KEY, JSON.stringify(alertChoices));
+  if (id === "alertsOn") {
+    renderAlertsPanel(); // the list of kinds opens or closes
+    $("alertsOn").focus();
+  }
+}
 
 // The rules (is a game live, who did what, bonus) are in web/live.js. The data comes from /api/live/<gameweek>.
 const LIVE_MEMORY = 30 * 1000; // the helper has new data every 30 seconds
@@ -2551,6 +2584,7 @@ function setupEvents() {
     else return;
     renderPrices();
   });
+  $("alertsPanel").addEventListener("change", onAlertChoice);
   $("liveView").addEventListener("click", (event) => {
     const info = event.target.closest("[data-info]");
     if (info) openPlayerInfo(Number(info.dataset.info), null);

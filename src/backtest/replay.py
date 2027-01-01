@@ -68,8 +68,12 @@ def gameweek_odds(odds_rows, bootstrap, fixtures, gw):
     return {match: g for match, g in goals.items() if match in this_gw}
 
 
-def predict_gameweek(bootstrap, fixtures, history, gw, odds_rows=None):
-    """Predict every player who was at a club in `gw`, and pair it with what really happened."""
+def predict_gameweek(bootstrap, fixtures, history, gw, odds_rows=None, weeks=1):
+    """Predict every player who was at a club in `gw`, and pair it with what really happened.
+
+    weeks=5 predicts the sum of `gw` and the 4 gameweeks after it, still with only what was known before `gw`.
+    The model looks at most 5 games ahead."""
+    weeks_ahead = range(gw, gw + weeks)
     fixtures_by_id = {f["id"]: f for f in fixtures}
     # Games before the GW count as played; the GW itself and later are still to come.
     fixtures_then = [{**f, "finished": f["event"] is not None and f["event"] < gw} for f in fixtures]
@@ -83,12 +87,13 @@ def predict_gameweek(bootstrap, fixtures, history, gw, odds_rows=None):
         player = player_before(element, rows, gw)
         player["team"] = team_of(this_gw[0], fixtures_by_id)
         elements.append(player)
+        played = [r for r in rows if r["round"] in weeks_ahead]
         actual[element["id"]] = {
-            "points": sum(r["total_points"] for r in this_gw),
-            "minutes": sum(r["minutes"] for r in this_gw),
+            "points": sum(r["total_points"] for r in played),
+            "minutes": sum(r["minutes"] for r in played),
             # the two simple predictions, times the number of games he plays this GW
-            "ppg": baselines.points_per_game(rows, gw) * len(this_gw),
-            "form": baselines.form(rows, gw) * len(this_gw),
+            "ppg": baselines.points_per_game(rows, gw) * len(played),
+            "form": baselines.form(rows, gw) * len(played),
         }
 
     snapshot = {"teams": bootstrap["teams"], "elements": elements}
@@ -102,7 +107,7 @@ def predict_gameweek(bootstrap, fixtures, history, gw, odds_rows=None):
         team_games = games.get(player["team"], [])
         recent = xpts.recent_form(history.get(str(player["id"]), []), before_round=gw)  # earlier rounds only
         xp, _ = xpts.player_xpts(player, team_games, teams, avg_att, avg_def, priors, recent, odds)
-        predicted = sum(p for p, (event, _opp, _home) in zip(xp, team_games) if event == gw)
+        predicted = sum(p for p, (event, _opp, _home) in zip(xp, team_games) if event in weeks_ahead)
         results.append({
             "gw": gw,
             "player_id": player["id"],

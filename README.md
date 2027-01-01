@@ -31,7 +31,7 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 | `src/prices` | Predicts price rises and falls from transfer trends (`web/data/prices.json`) |
 | `src/ticker` | Rates how hard every team's next 8 gameweeks are (`web/data/ticker.json`) |
 | `src/scoring/xpts.py` | Expected points (xPts) model that powers the transfer planner |
-| `src/backtest` | Tests how accurate xPts is on past gameweeks, and logs FPL's own prediction daily |
+| `src/backtest` | Tests how accurate xPts is on past gameweeks, logs FPL's own prediction daily, and tests the differentials rule |
 | `src/odds` | Downloads betting odds and turns them into expected goals per team |
 | `src/news` | Collects news from open sources and labels its reliability (`web/data/news.json`) |
 | `src/pipeline` | One command that runs the whole data pipeline |
@@ -538,6 +538,38 @@ Click a player anywhere, then **See his form and last games**. Every player has 
 - Ten gameweeks is a small sample. One big game can make a player look better than he is.
 
 `src/export/player_games.py` writes `web/data/games.json` in the daily refresh (tested in `tests/test_player_games.py`). The rules and the sizes of the charts are in `web/player.js` (tested in `tests/player.test.js`).
+
+## How the Differentials page works (issue #91)
+
+A differential is a good player that few managers own. When he scores, you pass most of the other managers.
+
+**The rule**
+1. Owned by under 10% of all FPL managers.
+2. We think he will start: "likely" or "probably" in our predicted lineups.
+3. Most xPts over the next 5 gameweeks first. xPts already include how hard each game is, so the fixtures are shown but not counted again.
+
+You can filter by position and price, and players in your squad are marked. Ownership is also on the player cards, in the list where you choose a player, on Compare and on the player page.
+
+**Does it work?** `src/backtest/differentials.py` picks the top 10 before each of the gameweeks 6 to 14, using only what was known then, and counts their real points over 5 gameweeks.
+
+| Group | Real points per player and gameweek |
+| --- | --- |
+| Our top 10 differentials | 4.46 |
+| The 10 most popular players | 3.74 |
+| Top 10 differentials by form | 3.62 |
+| Top 10 differentials by points per game | 3.45 |
+| Other differentials with the same position and a similar price | 2.85 |
+| All other differentials | 2.72 |
+
+Our top 10 was better than the other differentials in 9 of 9 tests, and better than the popular players in 6 of 9.
+
+**Limits**
+- The 9 tests overlap, so they are worth about 2 or 3 separate ones, and the 90 picks are only 34 different players.
+- It is half of one season, and the xPts model was improved on some of the same gameweeks. Expect weaker results in the future.
+- Old injury news is not in the test.
+- Ownership is for all FPL managers, not for your mini-league.
+
+The rule is in `web/differentials.js` (tested in `tests/differentials.test.js`), and the backtest is tested in `tests/test_differentials_backtest.py`.
 
 ## How the Price Changes page works
 

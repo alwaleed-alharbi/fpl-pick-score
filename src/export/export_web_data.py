@@ -31,6 +31,12 @@ def current_gameweek():
     return current[0] if current else None
 
 
+def owned_percent(element):
+    """How many percent of all managers own a player. FPL sends it as text. None when it is missing."""
+    value = element.get("selected_by_percent")
+    return None if value is None else float(value)
+
+
 def main():
     con = duckdb.connect(str(DB_PATH), read_only=True)
 
@@ -67,6 +73,8 @@ def main():
         history = {}  # no history yet: recent minutes and form count as 0
     elements = {e["id"]: e for e in bootstrap["elements"]}
     radar.add_radar(players, elements, history)
+    for p in players:
+        p["owned"] = owned_percent(elements.get(p["player_id"], {}))
 
     fixtures_by_team = {}
     for f in fixtures:

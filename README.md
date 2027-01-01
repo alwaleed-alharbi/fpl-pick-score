@@ -445,6 +445,33 @@ The page updates by itself every minute while a game is on, waits for the next k
 
 The rules are in `web/live.js` and `web/espn.js` (tested in `tests/live.test.js` and `tests/espn.test.js`). FPL's data comes through the helper: `/api/live/<gameweek>`. The page asks ESPN directly, so the helper does not need it.
 
+## How predicted lineups work (issue #89)
+
+Before a game, the game page shows who will **probably** start. This is a guess, and the page says so. The real lineup replaces it when the club announces it, about an hour before kickoff.
+
+1. Every player gets a score from his club's last 3 games: did he start, and how long did he play? The newest game counts most.
+2. The score goes down when FPL says he is injured, suspended or doubtful.
+3. The best 11 that make a possible team are the prediction. Every player is **Likely**, **Probably** or **Not sure**.
+4. Up to 9 more players are the predicted subs: **Could start** or **Probably bench**, with what they did in their last games. A sub with 2 or more goals and assists in his last 2 games is marked **In form**.
+
+**How good is it?** `src/backtest/lineup_accuracy.py` predicts past games with only the games before them:
+
+| Lineups | Our rule | Same 11 as the last game |
+| --- | --- | --- |
+| All, from every club's 6th game (260) | 8.83 of 11 right | 8.80 of 11 right |
+| Only the newest, not used to choose the rule (60) | 8.62 of 11 right | 8.57 of 11 right |
+
+So the rule is **not really better** than repeating the last lineup. What it adds is how sure we are: of the "Likely" players 87% really started, of "Probably" 72% and of "Not sure" 59%.
+
+**Look at the subs too.** The 11 and the subs together have 10.78 of the 11 real starters. Of the "Could start" subs 40% really started, of "Probably bench" 19%. Subs in form started 16 of 26 times: a small number, but a reason to show them. Adding goals to the score itself did not make the 11 better (8.84 at best), so the rule does not use them.
+
+**Limits**
+- FPL does not keep old injury news, so the table does not use it. One check on 20 lineups gave 9.15 right with injury news and 9.00 without. That is too few to be sure.
+- The rule does not know about rest before a cup game, a new signing or what the coach said.
+- Players stand in their FPL position, not in the club's real formation.
+
+The rule is in `src/lineups/predict_lineups.py` (tested in `tests/test_lineups.py`). The daily refresh saves the predictions in `web/data/lineups.json`. When the newest games are missing, it keeps the old file, and the page does not show predictions for another gameweek.
+
 ## How the Price Changes page works
 
 FPL's real price algorithm is secret, so this page is a **prediction**, not a fact. `src/prices/build_prices.py` reads the official FPL data (net transfers this gameweek, ownership, price) and ranks players by net transfers as a share of all managers. Strong one-sided pressure is labelled **Likely**; a weaker signal is **Unverified**. Players owned by under 0.5% of managers or unavailable are skipped. It runs in the daily refresh and can be run alone with `python src/prices/build_prices.py`.

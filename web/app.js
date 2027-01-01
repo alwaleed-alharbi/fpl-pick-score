@@ -1002,6 +1002,7 @@ function openDetail(slotId, position) {
         <div class="fact"><div class="label">Budget for swap</div><div class="value">£${budgetForSlot.toFixed(1)}m</div></div>
       </div>
     </div>
+    ${playerPageLink(player)}
     <h3>Next 5 games</h3>
     <div class="fixtures">${fixtureChips(team)}</div>
     <h3>Better options (same position, fits your budget)</h3>
@@ -1033,6 +1034,9 @@ function openDetail(slotId, position) {
   detailOverlay.hidden = false;
 }
 
+// The button on both player cards that opens his own page (issue #93)
+const playerPageLink = (player) => `<a class="swap wide page-link" href="#/player/${player.player_id}">See his form and last games ›</a>`;
+
 // Read-only player card, used by the Transfer planner (the player is not in a slot, or is going out)
 function openPlayerInfo(playerId, swapSlot) {
   const player = playersById[playerId];
@@ -1056,6 +1060,7 @@ function openPlayerInfo(playerId, swapSlot) {
         <div class="fact"><div class="label">Status</div><div class="value">${availability}</div></div>
       </div>
     </div>
+    ${playerPageLink(player)}
     <h3>Next 5 games</h3>
     <div class="fixtures">${fixtureChips(team)}</div>
     ${swapSlot ? `<button class="swap wide" data-info-swap="${playerId}" data-info-swap-slot="${swapSlot}">Swap this player into my team</button>` : ""}`;
@@ -2615,7 +2620,7 @@ function renderCompareChips() {
     return `
       <span class="compare-chip">
         <img src="${shirtUrl(team.team_code)}" alt="">
-        <strong>${escapeHtml(p.name)}</strong><span>${team.team_short} · £${p.price.toFixed(1)}m</span>
+        <a class="chip-name" href="#/player/${p.player_id}">${escapeHtml(p.name)}</a><span>${team.team_short} · £${p.price.toFixed(1)}m</span>
         <button type="button" data-compare-remove="${p.player_id}" aria-label="Remove ${escapeHtml(p.name)}">×</button>
       </span>`;
   }).join("") + hint;
@@ -3081,6 +3086,7 @@ function setupEvents() {
     render();
   });
   window.addEventListener("hashchange", () => {
+    closeDetail(); // the card stays behind when you open his page
     showPage();
     if (/^#\/(leagues|live|player)/.test(location.hash)) window.scrollTo(0, 0); // a new table or game starts at the top
   });

@@ -1171,3 +1171,5 @@ button.back-link { border: 0; font-family: inherit; cursor: pointer; }
 .chart-column.on .chart-hit { fill: var(--tint); }
 .chart-column:focus-visible .chart-hit { stroke: var(--brand-3); stroke-width: 2; }
 .chart-read { min-height: 2.9em; margin: 10px 0 4px; padding: 10px 14px; border-radius: 12px; background: var(--tint); font-size: 0.9rem; font-weight: 600; }
+.page-link { display: block; text-align: center; text-decoration: none; box-sizing: border-box; }
+.chip-name { color: inherit; font-weight: 800; }

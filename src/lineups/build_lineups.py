@@ -1,4 +1,4 @@
-"""Build web/data/lineups.json: the predicted 11 of every club for the next gameweek.
+"""Build web/data/lineups.json: the predicted 11 and the subs of every club for the next gameweek.
 
 It runs every day with the data refresh. An old prediction is worse than none, so:
   * the file says which gameweek it is for, and the page must check that
@@ -26,6 +26,13 @@ def availability(element):
     return 1.0 if chance is None else chance / 100
 
 
+def last_games(rows):
+    """A player's last games, the newest first: [{started, minutes, goals, assists}]."""
+    newest = sorted(rows, key=lambda r: r["kickoff_time"], reverse=True)[:rule.GAMES]
+    return [{"started": bool(r["starts"]), "minutes": r["minutes"], "goals": r["goals_scored"],
+             "assists": r["assists"]} for r in newest]
+
+
 def check_history_is_new(history, fixtures):
     """Stop when a finished game is missing from the history: then the last lineups are not in it."""
     known = {row["fixture"] for rows in history.values() for row in rows}
@@ -42,11 +49,12 @@ def build_lineups(bootstrap, fixtures, history):
     games = rule.games_by_team(history, fixtures)
     teams = {}
     for team in bootstrap["teams"]:
-        squad = {e["id"]: {"position": POSITIONS[e["element_type"]], "availability": availability(e)}
+        squad = {e["id"]: {"position": POSITIONS[e["element_type"]], "availability": availability(e),
+                           "last": last_games(history.get(str(e["id"]), []))}
                  for e in bootstrap["elements"] if e["team"] == team["id"] and e["element_type"] in POSITIONS}
-        eleven = rule.predict(games.get(team["id"], []), squad)
-        if len(eleven) == 11:  # show nothing rather than half a team
-            teams[team["id"]] = eleven
+        predicted = rule.predict(games.get(team["id"], []), squad)
+        if len(predicted["eleven"]) == 11:  # show nothing rather than half a team
+            teams[team["id"]] = predicted
     return {"generated_at": datetime.now(timezone.utc).isoformat(), "gameweek": upcoming[0], "teams": teams}
 
 

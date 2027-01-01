@@ -1663,16 +1663,30 @@ function predictedLineup(gameweek, teamId, file) {
   const rows = predictedRows(file, gameweek, teamId, positionOfPlayer);
   if (!rows) return null;
   const person = ({ player_id, sure }) => ({ id: player_id, name: playersById[player_id].name, sure });
-  return { predicted: true, formation: null, rows: rows.map((row) => row.map(person)), subs: [], bench: [] };
+  const others = file.teams[teamId].subs.filter((sub) => playersById[sub.player_id]);
+  return { predicted: true, formation: null, rows: rows.map((row) => row.map(person)), subs: [], bench: [], others };
 }
 
 let lastGameShown = null; // the entrance animation plays once for each game, not on every update
 
 const PREDICTED_NOTE = `
   <div class="guess-note"><strong>Predicted lineups are our guess</strong>
-    <p>They come from the last 3 games and FPL's injury news. In our test on old games, about 9 of the 11 players were right. The real lineup replaces the guess when the club announces it, about an hour before kickoff.</p>
+    <p>They come from the last 3 games and FPL's injury news. In our test on old games, about 9 of the 11 players were right, and most of the others were in our list of subs. So look at both. The real lineup replaces the guess when the club announces it, about an hour before kickoff.</p>
   </div>`;
-const SURE_TEXT = { likely: "Likely", probably: "Probably", unsure: "Not sure" };
+const SURE_TEXT = { likely: "Likely", probably: "Probably", unsure: "Not sure", could: "Could start", bench: "Probably bench" };
+
+// The players just outside the predicted 11, with what they did lately, so you can decide yourself
+function predictedSubsHtml(subs, mine) {
+  const row = ({ player_id: id, sure, in_form, availability, last }) => `
+    <li class="${mine?.picks.some((pick) => pick.player_id === id) ? "mine" : ""}" data-info="${id}">
+      ${facePhoto(id)}
+      <div><b>${playerName(id)} <i>${playersById[id].position}</i></b>
+        ${in_form ? `<strong class="in-form">In form: ${formText(last)}</strong>` : ""}
+        <small>${lastGamesText(last)}${availability < 1 ? `. FPL gives him a ${Math.round(availability * 100)}% chance to play` : ""}</small></div>
+      <span class="sure-${sure}">${SURE_TEXT[sure]}</span>
+    </li>`;
+  return `<h3>Predicted subs <small>last games, newest first</small></h3><ul class="guess-subs">${subs.map(row).join("")}</ul>`;
+}
 
 function gamePageHtml(game, live, mine, extras, file) {
   const isNew = lastGameShown !== game.id;
@@ -1888,6 +1902,7 @@ function lineupHtml(game, side, lineup, mine, pointsOf) {
       <h2><img src="${badgeUrl(team.team_code)}" alt="">${escapeHtml(team.team_name)}${lineup.formation ? `<em>${escapeHtml(lineup.formation)}</em>` : ""}${lineup.predicted ? `<em class="guess">Predicted</em>` : ""}</h2>
       <div class="pitch ${lineup.predicted ? "guess" : ""}">${lineup.rows.map((line) => `<div class="row">${line.map(spot).join("")}</div>`).join("")}</div>
       ${lineup.rows.flat().length < 11 ? `<p class="league-note">Some players are missing here, for example because they have changed club since.</p>` : ""}
+      ${lineup.others?.length ? predictedSubsHtml(lineup.others, mine) : ""}
       ${pointsOf ? `<h3>Came on</h3><ul class="game-subs">${lineup.subs.map(sub).join("") || "<li>Nobody yet</li>"}</ul>` : ""}
       ${lineup.bench.length ? `<h3>${pointsOf ? "Stayed on the bench" : "On the bench"}</h3><div class="game-bench">${lineup.bench.map(bench).join("")}</div>` : ""}
     </section>`;

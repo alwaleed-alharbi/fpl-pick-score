@@ -452,6 +452,7 @@ Before a game, the game page shows who will **probably** start. This is a guess,
 1. Every player gets a score from his club's last 3 games: did he start, and how long did he play? The newest game counts most.
 2. The score goes down when FPL says he is injured, suspended or doubtful.
 3. The best 11 that make a possible team are the prediction. Every player is **Likely**, **Probably** or **Not sure**.
+4. Up to 9 more players are the predicted subs: **Could start** or **Probably bench**, with what they did in their last games. A sub with 2 or more goals and assists in his last 2 games is marked **In form**.
 
 **How good is it?** `src/backtest/lineup_accuracy.py` predicts past games with only the games before them:
 
@@ -461,6 +462,8 @@ Before a game, the game page shows who will **probably** start. This is a guess,
 | Only the newest, not used to choose the rule (60) | 8.62 of 11 right | 8.57 of 11 right |
 
 So the rule is **not really better** than repeating the last lineup. What it adds is how sure we are: of the "Likely" players 87% really started, of "Probably" 72% and of "Not sure" 59%.
+
+**Look at the subs too.** The 11 and the subs together have 10.78 of the 11 real starters. Of the "Could start" subs 40% really started, of "Probably bench" 19%. Subs in form started 16 of 26 times: a small number, but a reason to show them. Adding goals to the score itself did not make the 11 better (8.84 at best), so the rule does not use them.
 
 **Limits**
 - FPL does not keep old injury news, so the table does not use it. One check on 20 lineups gave 9.15 right with injury news and 9.00 without. That is too few to be sure.

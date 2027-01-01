@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const {
-  gameState, nextRefresh, lineupsMayBeOut, gameBonus, livePoints, teamLivePoints, bestPlayers, gameLineups, predictedRows,
+  gameState, nextRefresh, lineupsMayBeOut, gameBonus, livePoints, teamLivePoints, bestPlayers, gameLineups, predictedRows, lastGamesText, formText,
 } = require("../web/live.js");
 
 const NAMES = ["goals_scored", "assists", "own_goals", "penalties_saved", "penalties_missed",
@@ -116,7 +116,7 @@ test("live: lineups have the starters by position and the players who came on", 
 
 test("live: a predicted lineup is only used for its own gameweek and with known players", () => {
   const player = (player_id) => ({ player_id, score: 0.9, sure: "likely" });
-  const file = { gameweek: 19, teams: { 10: [player(1), player(2), player(3)] } };
+  const file = { gameweek: 19, teams: { 10: { eleven: [player(1), player(2), player(3)], subs: [] } } };
   const positionOf = (id) => ({ 1: "GKP", 2: "MID", 3: "DEF" })[id];
   const ids = (rows) => rows.map((row) => row.map((p) => p.player_id));
   assert.deepStrictEqual(ids(predictedRows(file, 19, 10, positionOf)), [[1], [3], [2], []]);
@@ -124,4 +124,14 @@ test("live: a predicted lineup is only used for its own gameweek and with known 
   assert.strictEqual(predictedRows(file, 19, 20, positionOf), null); // no prediction for this club
   assert.strictEqual(predictedRows(file, 19, 10, (id) => (id === 2 ? undefined : "DEF")), null);
   assert.strictEqual(predictedRows(null, 19, 10, positionOf), null);
+});
+
+test("live: a predicted sub has a short text about his last games", () => {
+  const last = [
+    { started: false, minutes: 10, goals: 1, assists: 0 }, { started: true, minutes: 65, goals: 3, assists: 1 },
+    { started: false, minutes: 0, goals: 0, assists: 0 }];
+  assert.strictEqual(lastGamesText(last), "Sub 10', started 65', didn't play");
+  assert.strictEqual(formText(last), "4 goals, 1 assist in the last 2 games");
+  assert.strictEqual(formText(last.slice(2)), "");
+  assert.strictEqual(lastGamesText([]), "");
 });

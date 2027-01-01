@@ -22,14 +22,15 @@ def squad(**availability):
     return {p: {"position": pos, "availability": availability.get(f"p{p}", 1.0)} for p, pos in POSITIONS.items()}
 
 
-def ids(eleven):
-    return sorted(p["player_id"] for p in eleven)
+def ids(predicted, part="eleven"):
+    return sorted(p["player_id"] for p in predicted[part])
 
 
 def test_the_usual_eleven_starts_again():
     eleven = rule.predict([game(USUAL, [15])] * 3, squad())
     assert ids(eleven) == USUAL
-    assert {p["sure"] for p in eleven} == {"likely"}
+    assert {p["sure"] for p in eleven["eleven"]} == {"likely"}
+    assert ids(eleven, "subs") == [15]
 
 
 def test_the_newest_game_counts_most():
@@ -42,7 +43,7 @@ def test_an_injured_player_is_replaced_and_a_doubtful_one_is_less_sure():
     games = [game(USUAL, [15])] * 3
     eleven = rule.predict(games, squad(p14=0.0, p13=0.75))
     assert 14 not in ids(eleven) and 15 in ids(eleven)
-    assert next(p for p in eleven if p["player_id"] == 13)["sure"] == "probably"
+    assert next(p for p in eleven["eleven"] if p["player_id"] == 13)["sure"] == "probably"
 
 
 def test_a_player_who_left_the_club_is_not_predicted():
@@ -69,11 +70,12 @@ def test_games_are_grouped_by_club_with_the_newest_first():
 
 def test_the_backtest_only_uses_games_from_before():
     other = [2, 4, 5, 6, 7, 9, 10, 11, 12, 14, 15]
-    games, ours, same, groups = backtest({10: [game(other), game(USUAL), game(USUAL)]}, POSITIONS, first_game=2)
+    games, ours, squad_, same, groups = backtest({10: [game(other), game(USUAL), game(USUAL)]}, POSITIONS, first_game=2)
     shared = len(set(USUAL) & set(other))
     assert games == 2
     assert ours == same == (11 + shared) / 2
     assert groups["likely"][0] == 22
+    assert squad_ >= ours
 
 
 def fpl_data(chance=None, finished=True):
@@ -84,7 +86,8 @@ def fpl_data(chance=None, finished=True):
     bootstrap = {"events": [{"id": 4, "is_next": False}, {"id": 5, "is_next": True}],
                  "teams": [{"id": 10}, {"id": 20}], "elements": elements}
     fixtures = [{"id": 1, "team_h": 10, "team_a": 20, "kickoff_time": "2026-08-01T15:00:00Z", "finished": finished}]
-    history = {str(p): [{"fixture": 1, "was_home": True, "starts": int(p in USUAL), "minutes": 90 if p in USUAL else 20}]
+    history = {str(p): [{"fixture": 1, "was_home": True, "starts": int(p in USUAL), "minutes": 90 if p in USUAL else 20,
+                         "kickoff_time": "2026-08-01T15:00:00Z", "goals_scored": 2 if p == 15 else 0, "assists": 0}]
                for p in POSITIONS}
     return bootstrap, fixtures, history
 
@@ -112,3 +115,26 @@ def test_no_prediction_after_the_last_gameweek():
     bootstrap["events"][1]["is_next"] = False
     with pytest.raises(ValueError, match="no next gameweek"):
         build.build_lineups(bootstrap, fixtures, history)
+
+
+def test_the_subs_have_one_goalkeeper_and_at_most_nine_players():
+    scores = {p: 0.5 for p in POSITIONS} | {2: 0.0}
+    eleven = rule.pick_eleven(scores, POSITIONS)
+    subs = rule.pick_subs(scores, POSITIONS, eleven)
+    assert set(subs) == set(POSITIONS) - set(eleven)
+    assert subs[-1] == 2  # the second goalkeeper is there, also when he never plays
+    many = {p: 0.5 for p in range(100, 130)}
+    assert len(rule.pick_subs(many, {p: "MID" for p in many}, [])) == 9
+
+
+def test_an_injured_player_is_not_a_sub():
+    assert ids(rule.predict([game(USUAL, [15, 12])] * 3, squad(p15=0.0)), "subs") == [12]
+
+
+def test_a_sub_who_scores_a_lot_is_in_form_and_could_start():
+    sub = build.build_lineups(*fpl_data())["teams"][10]["subs"]
+    hot = next(p for p in sub if p["player_id"] == 15)
+    cold = next(p for p in sub if p["player_id"] == 12)
+    assert (hot["in_form"], hot["sure"]) == (True, "could")
+    assert (cold["in_form"], cold["sure"]) == (False, "bench")
+    assert hot["last"] == [{"started": False, "minutes": 20, "goals": 2, "assists": 0}]

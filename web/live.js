@@ -113,11 +113,26 @@ function gameLineups(game, players, teamOf, positionOf) {
 // The predicted 11 of a club from data/lineups.json, as rows of [{ player_id, sure }], goalkeeper first.
 // null when there is no prediction for this gameweek, or when we don't know one of the players.
 function predictedRows(file, gameweek, teamId, positionOf) {
-  const eleven = file?.gameweek === gameweek ? file.teams?.[teamId] : null;
+  const eleven = file?.gameweek === gameweek ? file.teams?.[teamId]?.eleven : null;
   if (!eleven || eleven.some((player) => !positionOf(player.player_id))) return null;
   return ["GKP", "DEF", "MID", "FWD"].map((line) => eleven.filter((player) => positionOf(player.player_id) === line));
 }
 
+// What a predicted sub did lately: "Sub 10', started 65', sub 28'". last: his last games, the newest first.
+function lastGamesText(last) {
+  const text = last.map(({ started, minutes }) =>
+    (started ? `started ${minutes}'` : minutes ? `sub ${minutes}'` : "didn't play")).join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// "4 goals, 1 assist in the last 2 games", or "" without goals and assists
+function formText(last) {
+  const sum = (name) => last.slice(0, 2).reduce((total, game) => total + game[name], 0);
+  const part = (count, word) => (count ? `${count} ${word}${count > 1 ? "s" : ""}` : "");
+  const text = [part(sum("goals"), "goal"), part(sum("assists"), "assist")].filter(Boolean).join(", ");
+  return text && `${text} in the last 2 games`;
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { gameState, nextRefresh, lineupsMayBeOut, gameBonus, livePoints, pickMultiplier, teamLivePoints, bestPlayers, gameLineups, predictedRows };
+  module.exports = { gameState, nextRefresh, lineupsMayBeOut, gameBonus, livePoints, pickMultiplier, teamLivePoints, bestPlayers, gameLineups, predictedRows, lastGamesText, formText };
 }

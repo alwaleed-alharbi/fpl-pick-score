@@ -26,8 +26,9 @@ def newest(name):
 
 
 def backtest(teams, positions, first_game=6):
-    """Returns (games, right per game with our rule, right per game with the last 11, {sure: [players, started]})."""
-    games = ours = same = 0
+    """Returns (games, and per game how many starters are in: our 11, our 11 + 9 subs, the last 11),
+    and {sure: [players, how many started]}. Form is not in this table, because it needs goals."""
+    games = ours = squad = same = 0
     groups = defaultdict(lambda: [0, 0])
     for all_games in teams.values():
         oldest_first = all_games[::-1]
@@ -39,22 +40,25 @@ def backtest(teams, positions, first_game=6):
             games += 1
             ours += len(started & set(eleven))
             same += len(started & {p for p, (start, _) in before[0].items() if start})
-            for player in eleven:
-                group = groups[rule.how_sure(scores[player])]
-                group[0] += 1
-                group[1] += player in started
-    return games, ours / games, same / games, dict(groups)
+            subs = rule.pick_subs(scores, positions, eleven)
+            squad += len(started & set(eleven + subs))
+            labels = [(p, rule.how_sure(scores[p])) for p in eleven] + [(p, rule.sub_chance(scores[p], False)) for p in subs]
+            for player, label in labels:
+                groups[label][0] += 1
+                groups[label][1] += player in started
+    return games, ours / games, squad / games, same / games, dict(groups)
 
 
 def main():
     first_game = int(sys.argv[1]) if len(sys.argv) > 1 else 6
     positions = {e["id"]: POSITIONS[e["element_type"]] for e in newest("bootstrap_static")["elements"]}
     teams = rule.games_by_team(newest("history"), newest("fixtures"))
-    games, ours, same, groups = backtest(teams, positions, first_game)
+    games, ours, squad, same, groups = backtest(teams, positions, first_game)
     print(f"{games} lineups, from game {first_game} of every club")
     print(f"  our rule:              {ours:.2f} of 11 right")
+    print(f"  our 11 and 9 subs:     {squad:.2f} of 11 starters are in the list")
     print(f"  same 11 as last game:  {same:.2f} of 11 right")
-    for _, label in rule.SURE:
+    for label in [label for _, label in rule.SURE] + ["could", "bench"]:
         players, started = groups.get(label, (0, 0))
         if players:
             print(f"  {label:<9} {started / players:.0%} really started ({players} players)")

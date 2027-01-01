@@ -1,9 +1,12 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from backtest.lineup_accuracy import backtest  # noqa: E402
+from lineups import build_lineups as build  # noqa: E402
 from lineups import predict_lineups as rule  # noqa: E402
 
 # A squad of 15: ids 1-2 goalkeepers, 3-7 defenders, 8-12 midfielders, 13-15 forwards
@@ -71,3 +74,41 @@ def test_the_backtest_only_uses_games_from_before():
     assert games == 2
     assert ours == same == (11 + shared) / 2
     assert groups["likely"][0] == 22
+
+
+def fpl_data(chance=None, finished=True):
+    """Club 10 with the squad above and one played game. Club 20 has no players."""
+    codes = {"GKP": 1, "DEF": 2, "MID": 3, "FWD": 4}
+    elements = [{"id": p, "team": 10, "element_type": codes[pos],
+                 "chance_of_playing_next_round": chance if p == 14 else None} for p, pos in POSITIONS.items()]
+    bootstrap = {"events": [{"id": 4, "is_next": False}, {"id": 5, "is_next": True}],
+                 "teams": [{"id": 10}, {"id": 20}], "elements": elements}
+    fixtures = [{"id": 1, "team_h": 10, "team_a": 20, "kickoff_time": "2026-08-01T15:00:00Z", "finished": finished}]
+    history = {str(p): [{"fixture": 1, "was_home": True, "starts": int(p in USUAL), "minutes": 90 if p in USUAL else 20}]
+               for p in POSITIONS}
+    return bootstrap, fixtures, history
+
+
+def test_the_file_has_the_next_gameweek_and_only_full_teams():
+    result = build.build_lineups(*fpl_data())
+    assert result["gameweek"] == 5
+    assert list(result["teams"]) == [10]
+    assert ids(result["teams"][10]) == USUAL
+
+
+def test_fpl_news_takes_an_injured_player_out():
+    assert 14 not in ids(build.build_lineups(*fpl_data(chance=0))["teams"][10])
+
+
+def test_old_history_stops_instead_of_making_an_old_prediction():
+    bootstrap, fixtures, history = fpl_data()
+    fixtures.append({**fixtures[0], "id": 2, "kickoff_time": "2026-08-08T15:00:00Z"})
+    with pytest.raises(ValueError, match="too old"):
+        build.build_lineups(bootstrap, fixtures, history)
+
+
+def test_no_prediction_after_the_last_gameweek():
+    bootstrap, fixtures, history = fpl_data()
+    bootstrap["events"][1]["is_next"] = False
+    with pytest.raises(ValueError, match="no next gameweek"):
+        build.build_lineups(bootstrap, fixtures, history)

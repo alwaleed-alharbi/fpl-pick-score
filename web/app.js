@@ -1600,11 +1600,95 @@ async function renderPlayer(id) {
   }
   document.title = `${player.name} · FPL Pick Score`;
   view.innerHTML = `${back}${playerHeadHtml(player)}<section class="player-card" id="playerForm"><div class="notice" role="status">Loading his games...</div></section>`;
-  const file = await loadGames();
+  const [file, lineups] = await Promise.all([loadGames(), loadPredictions()]);
   if (location.hash !== here) return; // you left the page meanwhile
   const rows = playerGames(file, id);
   $("playerForm").innerHTML = rows.length ? formHtml(rows) : `<h2>Form</h2><p class="plan-note">${file ? "He has not played this season." : "His games are not here yet. Try again later."}</p>`;
   if (rows.length) drawFormChart(rows);
+  $("playerForm").insertAdjacentHTML("afterend", nextGamesHtml(player, lineups) + (rows.length ? trendsHtml(rows) + gamesTableHtml(rows) : ""));
+}
+
+// Will he start? The words for every answer of startLabel (web/rate.js)
+const START_WORDS = {
+  likely: "He will very likely start.",
+  probably: "He will probably start.",
+  unsure: "He may start, but we are not sure.",
+  could: "He could start, but the bench is more likely.",
+  bench: "He will probably be on the bench.",
+  out: "We don't expect him to start.",
+};
+
+function nextGamesHtml(player, lineups) {
+  const gameweek = nextGameweek();
+  const hasPrediction = lineups?.gameweek === gameweek && lineups.teams?.[player.team_id];
+  const answer = !player.availability ? "He is not available: injured, suspended or gone."
+    : hasPrediction ? START_WORDS[startLabel(player, lineups, gameweek)]
+    : "We have no predicted lineup for his team yet.";
+  const chance = player.availability > 0 && player.availability < 1 ? ` FPL gives him a ${Math.round(player.availability * 100)}% chance to play.` : "";
+  const games = teamsById[player.team_id].fixtures.map((game, i) => {
+    const level = game.diff <= 2 ? "easy" : game.diff >= 4 ? "hard" : "medium";
+    const word = { easy: "Easy", medium: "Medium", hard: "Hard" }[level];
+    const points = player.xp?.[i] === undefined ? "" : `<small>${player.xp[i].toFixed(1)} xPts</small>`;
+    return `<li><span>GW${game.gw}</span><strong>${teamsById[game.opp].team_short} (${game.home ? "H" : "A"})</strong><span class="chip ${level}">${word}</span>${points}</li>`;
+  }).join("");
+  return `
+    <section class="player-card">
+      <h2>Next games</h2>
+      <p class="form-summary"><strong>Gameweek ${gameweek}: ${answer}</strong>${chance}</p>
+      <ol class="next-games">${games}</ol>
+    </section>`;
+}
+
+function trendsHtml(rows) {
+  const [width, height] = [260, 64];
+  const trend = (title, name, minSpan, show, showChange = show) => {
+    const line = trendLine(rows, name, width, height, minSpan);
+    if (!line) return "";
+    const [x, y] = line.points.at(-1);
+    const change = line.change === 0 ? "No change" : `${line.change > 0 ? "▲ Up" : "▼ Down"} ${showChange(Math.abs(line.change))}`;
+    return `
+      <div class="trend">
+        <h3>${title}</h3>
+        <p><strong>${show(line.last)}</strong> <span>${change} since GW${rows[0].gw}</span></p>
+        <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${title}: from ${show(line.first)} to ${show(line.last)}">
+          <polyline class="trend-line" points="${line.points.map((point) => point.join(",")).join(" ")}"/>
+          <circle class="trend-dot" cx="${x}" cy="${y}" r="5"/>
+        </svg>
+        <div class="trend-ends"><span>GW${rows[0].gw}: ${show(line.first)}</span><span>GW${rows.at(-1).gw}: ${show(line.last)}</span></div>
+      </div>`;
+  };
+  return `
+    <section class="player-card">
+      <h2>Price and ownership</h2>
+      <div class="trends">
+        ${trend("Price", "price", 0.5, (value) => `£${value.toFixed(1)}m`)}
+        ${trend("Managers who own him", "owned", 5, (value) => `${value.toFixed(1)}%`,
+          (value) => `${value.toFixed(1)} percentage points`) /* from 5% to 33% is +28 points, not +28% */}
+      </div>
+      <p class="plan-note">Both are from the deadline of each gameweek, so today's numbers can be a little different.</p>
+    </section>`;
+}
+
+function gamesTableHtml(rows) {
+  const columns = [["Pts", "Points", "points"], ["xPts", "Expected points", "xpts"], ["Min", "Minutes", "minutes"], ["G", "Goals", "goals"], ["A", "Assists", "assists"], ["CS", "Clean sheets", "clean_sheets"], ["Bon", "Bonus points", "bonus"]];
+  const cell = (row, name) => {
+    const value = row[name];
+    const text = value === null ? "–" : name === "xpts" ? value.toFixed(1) : value;
+    return `<td class="${value ? "" : "zero"}${name === "points" ? " main" : ""}">${text}</td>`;
+  };
+  return `
+    <section class="player-card">
+      <h2>Every gameweek</h2>
+      <div class="games-scroll" tabindex="0" role="region" aria-label="His last gameweeks">
+        <table class="games-table">
+          <thead><tr><th scope="col">Game</th>${columns.map(([short, full]) => `<th scope="col"><abbr title="${full}">${short}</abbr></th>`).join("")}</tr></thead>
+          <tbody>${[...rows].reverse().map((row) => `
+            <tr class="${row.minutes ? "" : "missed"}"><th scope="row"><b>GW${row.gw}</b> ${opponentsText(row.games)}</th>${columns.map(([, , name]) => cell(row, name)).join("")}</tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+      <p class="plan-note">Newest first. G = goals, A = assists, CS = clean sheets, Bon = bonus points. Grey rows: he didn't play.</p>
+    </section>`;
 }
 
 function playerHeadHtml(player) {

@@ -1173,3 +1173,33 @@ button.back-link { border: 0; font-family: inherit; cursor: pointer; }
 .chart-read { min-height: 2.9em; margin: 10px 0 4px; padding: 10px 14px; border-radius: 12px; background: var(--tint); font-size: 0.9rem; font-weight: 600; }
 .page-link { display: block; text-align: center; text-decoration: none; box-sizing: border-box; }
 .chip-name { color: inherit; font-weight: 800; }
+.next-games { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.next-games li { display: grid; gap: 6px; justify-items: center; padding: 12px 6px; border-radius: 12px; background: var(--tint); font-size: 0.8rem; text-align: center; }
+.next-games strong { font-family: var(--font-display); font-size: 1.25rem; line-height: 1; }
+.next-games small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.trends { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 12px 0; }
+.trend h3 { margin: 0; font-size: 0.85rem; color: var(--muted); }
+.trend p { margin: 2px 0 6px; font-size: 0.85rem; color: var(--muted); }
+.trend p strong { margin-right: 6px; font-family: var(--font-display); font-size: 1.7rem; line-height: 1; color: var(--ink); }
+.trend svg { display: block; width: 100%; max-width: 420px; }
+.trend-line { fill: none; stroke: var(--real); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trend-dot { fill: var(--real); stroke: var(--surface); stroke-width: 2; }
+.trend-ends { display: flex; justify-content: space-between; max-width: 420px; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.games-scroll { overflow-x: auto; }
+.games-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.games-table th, .games-table td { padding: 9px 6px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.games-table th:first-child { text-align: left; font-weight: 500; }
+.games-table thead th { font-size: 0.75rem; font-weight: 700; color: var(--muted); }
+.games-table abbr { text-decoration: none; }
+.games-table .main { font-weight: 800; }
+.games-table .zero, .games-table .missed th, .games-table .missed td { color: var(--muted); font-weight: 500; }
+.games-table .missed { background: var(--bg); }
+@media (max-width: 560px) {
+  .player-card { padding: 16px 14px; }
+  .next-games { grid-template-columns: 1fr; gap: 6px; }
+  .next-games li { grid-template-columns: 44px 1fr auto 62px; align-items: center; justify-items: start; padding: 8px 12px; }
+  .next-games small { justify-self: end; }
+  .trends { grid-template-columns: 1fr; gap: 18px; }
+  .games-table { font-size: 0.8rem; }
+  .games-table th, .games-table td { padding: 9px 4px; }
+}

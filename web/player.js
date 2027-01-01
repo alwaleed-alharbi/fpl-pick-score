@@ -64,6 +64,26 @@ function barPath({ x, y, width, height }, isNegative = false) {
   return `M${x} ${start}V${end + turn}A${r} ${r} 0 0 ${sweep} ${x + r} ${end}H${x + width - r}A${r} ${r} 0 0 ${sweep} ${x + width} ${end + turn}V${start}Z`;
 }
 
+// A small line for one value over time, for example his price. name: "price" or "owned".
+// Price and ownership get a chart each: two different scales in one chart would mislead.
+// minSpan: a change smaller than this does not fill the chart, so £0.1m does not look like a big jump.
+// Returns { points: [[x, y]], first, last, change }, or null with fewer than 2 values
+function trendLine(rows, name, width, height, minSpan) {
+  const known = rows.filter((row) => row[name] !== null);
+  if (known.length < 2) return null;
+  const values = known.map((row) => row[name]);
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const span = Math.max(high - low, minSpan);
+  const bottom = (low + high - span) / 2;
+  const space = 8; // so that the dot at the end is not cut off
+  const points = values.map((value, i) => [
+    space + (i / (values.length - 1)) * (width - 2 * space),
+    height - space - ((value - bottom) / span) * (height - 2 * space),
+  ]);
+  const [first, last] = [values[0], values.at(-1)];
+  return { points, first, last, change: Math.round((last - first) * 10) / 10 };
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { playerGames, formSummary, formChart, barPath };
+  module.exports = { playerGames, formSummary, formChart, barPath, trendLine };
 }

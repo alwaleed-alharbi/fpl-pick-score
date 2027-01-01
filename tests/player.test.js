@@ -1,7 +1,7 @@
 // Tests for the player page rules in web/player.js. Run with: node --test tests/*.test.js
 const test = require("node:test");
 const assert = require("node:assert");
-const { playerGames, formSummary, formChart, barPath } = require("../web/player.js");
+const { playerGames, formSummary, formChart, barPath, trendLine } = require("../web/player.js");
 
 const row = (gw, points, xpts, minutes = 90) => ({ gw, games: [[2, 1]], points, xpts, minutes });
 
@@ -39,4 +39,19 @@ test("player: points below zero hang under the zero line", () => {
   assert.strictEqual(bars[1].height, 0);
   assert.strictEqual(best, -1);
   assert.ok(!barPath(bars[0], true).includes("NaN"));
+});
+
+test("player: a trend goes up when the value goes up, and a small change looks small", () => {
+  const prices = [{ price: 7.2 }, { price: 7.8 }, { price: 8.1 }];
+  const up = trendLine(prices, "price", 200, 60, 0.5);
+  assert.deepStrictEqual([up.first, up.last, up.change], [7.2, 8.1, 0.9]);
+  assert.ok(up.points[0][1] > up.points[2][1]); // y counts down from the top
+  const small = trendLine([{ price: 7.5 }, { price: 7.6 }], "price", 200, 60, 1);
+  assert.ok(small.points[0][1] - small.points[1][1] < 10);
+  const flat = trendLine([{ price: 5 }, { price: 5 }], "price", 200, 60, 1);
+  assert.deepStrictEqual(flat.points.map((p) => p[1]), [30, 30]);
+});
+
+test("player: a trend needs two known values", () => {
+  assert.strictEqual(trendLine([{ owned: 5 }, { owned: null }], "owned", 200, 60, 5), null);
 });

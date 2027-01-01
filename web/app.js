@@ -1515,7 +1515,7 @@ function showPage() {
   const [, name, firstId, , secondId] = location.hash.split("/");
   const isId = (text) => /^\d{1,9}$/.test(text || "");
   document.title = "FPL Pick Score";
-  const page = ["live", "leagues", "fixtures", "news", "prices", "compare", "player"].includes(name) ? name : "team";
+  const page = ["live", "leagues", "fixtures", "news", "prices", "compare", "player", "differentials"].includes(name) ? name : "team";
   $("teamView").hidden = page !== "team";
   $("liveView").hidden = page !== "live";
   $("leaguesView").hidden = page !== "leagues";
@@ -1524,7 +1524,9 @@ function showPage() {
   $("pricesView").hidden = page !== "prices";
   $("compareView").hidden = page !== "compare";
   $("playerView").hidden = page !== "player";
+  $("differentialsView").hidden = page !== "differentials";
   $("navCompare").classList.toggle("active", page === "compare");
+  $("navDifferentials").classList.toggle("active", page === "differentials");
   $("navPrices").classList.toggle("active", page === "prices");
   $("navTeam").classList.toggle("active", page === "team");
   $("navLive").classList.toggle("active", page === "live");
@@ -1547,6 +1549,9 @@ function showPage() {
   } else if (page === "compare") {
     $("heroTitle").textContent = "Compare players";
     $("heroText").textContent = "Pick 2 or 3 players of the same position and see them side by side, or use Captain mode to compare any positions.";
+  } else if (page === "differentials") {
+    $("heroTitle").textContent = "Differentials";
+    $("heroText").textContent = "Good players that few managers own. When they score, you climb.";
   } else if (page === "news") {
     $("heroTitle").textContent = "News";
     $("heroText").textContent = "Press conferences, injury updates and leaks from open sources, each marked by how reliable it is.";
@@ -1576,6 +1581,60 @@ function showPage() {
   if (page === "prices") renderPrices();
   if (page === "compare") renderCompare();
   if (page === "player") renderPlayer(Number(firstId));
+  if (page === "differentials") renderDifferentials();
+}
+
+// ---------- differentials page (issue #91) ----------
+// The rule is in web/differentials.js, and its test on old gameweeks in src/backtest/differentials.py.
+const DIFFERENTIAL_ROWS = 20; // how many you see at first, and how many more each time
+const DIFFERENTIAL_PRICES = [5, 6, 7.5];
+let differentialFilter = { position: null, maxPrice: null, shown: DIFFERENTIAL_ROWS };
+
+async function renderDifferentials() {
+  const view = $("differentialsView");
+  const lineups = await loadPredictions();
+  const { position, maxPrice, shown } = differentialFilter;
+  const gameweeks = planGameweeks();
+  const found = findDifferentials({
+    players: data.players, position, maxPrice,
+    pointsOf: (id) => gameweeks.reduce((sum, gw) => sum + xptsInGameweek(id, gw), 0),
+    startOf: (id) => startLabel(playersById[id], lineups, nextGameweek()),
+  });
+  const mine = new Set(Object.values(squad));
+  const button = (name, value, current, text) =>
+    `<button type="button" class="${value === current ? "active" : ""}" aria-pressed="${value === current}" data-diff-${name}="${value ?? ""}">${text}</button>`;
+  const row = ({ player, points, start }, i) => {
+    const team = teamsById[player.team_id];
+    return `
+      <li><a class="diff-row" href="#/player/${player.player_id}">
+        <span class="diff-rank">${i + 1}</span>
+        ${facePhoto(player.player_id)}
+        <span class="diff-name">
+          <strong>${escapeHtml(player.name)}${mine.has(player.player_id) ? ` <em class="mine-tag">In my team</em>` : ""}</strong>
+          <span>${team.team_short} · ${player.position} · £${player.price.toFixed(1)}m · ${start === "likely" ? "Likely" : "Probable"} starter</span>
+        </span>
+        <span class="diff-games">${fixtureChips(team)}</span>
+        <span class="diff-number"><strong>${player.owned.toFixed(1)}%</strong><small>own him</small></span>
+        <span class="diff-number"><strong>${points.toFixed(1)}</strong><small>xPts</small></span>
+      </a></li>`;
+  };
+  view.innerHTML = `
+    <div class="diff-filters">
+      <div class="plan-window" role="group" aria-label="Position">
+        ${[[null, "All"], ["GKP", "GK"], ["DEF", "DEF"], ["MID", "MID"], ["FWD", "FWD"]].map(([value, text]) => button("position", value, position, text)).join("")}
+      </div>
+      <div class="plan-window" role="group" aria-label="Highest price">
+        ${[null, ...DIFFERENTIAL_PRICES].map((value) => button("price", value, maxPrice, value ? `Up to £${value.toFixed(1)}m` : "Any price")).join("")}
+      </div>
+    </div>
+    <p class="plan-note">Owned by under ${MAX_OWNED}% of all FPL managers, and we think they will start. Most expected points from GW${gameweeks[0]} to GW${gameweeks.at(-1)} first. ${found.length} players.</p>
+    ${found.length ? `<ol class="diff-list">${found.slice(0, shown).map(row).join("")}</ol>` : `<div class="notice">No differentials with these filters. Try a higher price or another position.</div>`}
+    ${found.length > shown ? `<button type="button" class="secondary" data-diff-more="1">Show more</button>` : ""}
+    <details class="diff-proof">
+      <summary>Does this list really work?</summary>
+      <p>We tested it on gameweeks 6 to 18 of this season, using only what was known before each gameweek. Our top 10 scored <strong>4.5 points</strong> per player and gameweek. The other differentials scored 2.7, and the 10 most popular players 3.7.</p>
+      <p>It is not a promise. It is half a season, and a few good players came up again and again. Ownership is for all FPL managers, not for your mini-league.</p>
+    </details>`;
 }
 
 // ---------- player page (issue #93) ----------
@@ -3148,6 +3207,16 @@ function setupEvents() {
     squad[button.dataset.planSwap] = Number(button.dataset.planIn);
     save();
     render();
+  });
+  $("differentialsView").addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    const { diffPosition, diffPrice, diffMore } = button.dataset;
+    if (diffMore) differentialFilter.shown += DIFFERENTIAL_ROWS;
+    else differentialFilter.shown = DIFFERENTIAL_ROWS;
+    if (diffPosition !== undefined) differentialFilter.position = diffPosition || null;
+    if (diffPrice !== undefined) differentialFilter.maxPrice = Number(diffPrice) || null;
+    renderDifferentials();
   });
   for (const type of ["mouseover", "focusin", "click"]) $("playerView").addEventListener(type, readColumn);
   $("playerView").addEventListener("click", (event) => {

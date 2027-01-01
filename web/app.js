@@ -22,6 +22,8 @@ const photoUrl = (code) =>
 const gwPoints = (p) => `${p.last_gw_points ?? 0} pts`;
 const gwLabel = () => (data && data.last_gameweek ? `GW${data.last_gameweek}` : "Last GW");
 const ppgText = (p) => Number(p.points_per_game || 0).toFixed(1);
+// How many of all FPL managers own him (issue #91). "–" when FPL did not tell us
+const ownedText = (p) => (typeof p.owned === "number" ? `${p.owned.toFixed(1)}%` : "–");
 const scoreText = (p) => (p.pick_score == null ? "–" : Math.round(p.pick_score));
 const matchesPosition = (player, position) =>
   position === "OUT" ? player.position !== "GKP" : player.position === position;
@@ -998,6 +1000,8 @@ function openDetail(slotId, position) {
         <div class="fact"><div class="label">Total points</div><div class="value">${player.total_points}</div></div>
         <div class="fact"><div class="label">${gwLabel()} points</div><div class="value">${player.last_gw_points ?? 0}</div></div>
         <div class="fact"><div class="label">Points per game</div><div class="value">${ppgText(player)}</div></div>
+        <div class="fact"><div class="label">Owned by</div><div class="value">${ownedText(player)}</div></div>
+        <div class="fact"><div class="label">xPts, next 5</div><div class="value">${xpts(player, 5).toFixed(1)}</div></div>
         <div class="fact"><div class="label">Status</div><div class="value">${availability}</div></div>
         <div class="fact"><div class="label">Budget for swap</div><div class="value">£${budgetForSlot.toFixed(1)}m</div></div>
       </div>
@@ -1057,6 +1061,8 @@ function openPlayerInfo(playerId, swapSlot) {
         <div class="fact"><div class="label">Total points</div><div class="value">${player.total_points}</div></div>
         <div class="fact"><div class="label">${gwLabel()} points</div><div class="value">${player.last_gw_points ?? 0}</div></div>
         <div class="fact"><div class="label">Points per game</div><div class="value">${ppgText(player)}</div></div>
+        <div class="fact"><div class="label">Owned by</div><div class="value">${ownedText(player)}</div></div>
+        <div class="fact"><div class="label">xPts, next 5</div><div class="value">${xpts(player, 5).toFixed(1)}</div></div>
         <div class="fact"><div class="label">Status</div><div class="value">${availability}</div></div>
       </div>
     </div>
@@ -1244,7 +1250,7 @@ function renderPickerList() {
       const team = teamsById[p.team_id];
       // FPL rule: max 3 per club (the player leaving this slot does not count)
       const clubFull = !taken.has(p.player_id) && clubIsFull(squad, playersById, p, activeSlot);
-      const note = clubFull ? `${MAX_PER_CLUB} from ${escapeHtml(team.team_name)} already` : escapeHtml(team.team_name);
+      const note = clubFull ? `${MAX_PER_CLUB} from ${escapeHtml(team.team_name)} already` : `${escapeHtml(team.team_name)} · ${ownedText(p)} own him`;
       return `
         <div class="player-row ${taken.has(p.player_id) || clubFull ? "taken" : ""} ${clubFull ? "club-full" : ""}"
           data-player="${p.player_id}" aria-disabled="${taken.has(p.player_id) || clubFull}">
@@ -1614,7 +1620,7 @@ async function renderDifferentials() {
           <span>${team.team_short} · ${player.position} · £${player.price.toFixed(1)}m · ${start === "likely" ? "Likely" : "Probable"} starter</span>
         </span>
         <span class="diff-games">${fixtureChips(team)}</span>
-        <span class="diff-number"><strong>${player.owned.toFixed(1)}%</strong><small>own him</small></span>
+        <span class="diff-number"><strong>${ownedText(player)}</strong><small>own him</small></span>
         <span class="diff-number"><strong>${points.toFixed(1)}</strong><small>xPts</small></span>
       </a></li>`;
   };
@@ -1760,7 +1766,7 @@ function playerHeadHtml(player) {
         <span class="star-label">${escapeHtml(team.team_name)} · ${POSITION_NAMES[player.position]}</span>
         <h2>${escapeHtml(player.name)}</h2>
         <div class="star-stats">
-          ${stat(`£${player.price.toFixed(1)}m`, "Price")}${stat(player.total_points, "Points")}${stat(ppgText(player), "Per game")}${stat(scoreText(player), "Pick Score")}
+          ${stat(`£${player.price.toFixed(1)}m`, "Price")}${stat(player.total_points, "Points")}${stat(ppgText(player), "Per game")}${stat(scoreText(player), "Pick Score")}${stat(ownedText(player), "Own him")}
         </div>
       </div>
     </section>`;
@@ -2568,6 +2574,7 @@ function renderCompare() {
 const COMPARE_ROWS = [
   { label: "Team", better: null, text: (p) => escapeHtml(teamsById[p.team_id].team_name) },
   { label: "Price", better: "low", value: (p) => p.price, text: (p) => `£${p.price.toFixed(1)}m` },
+  { label: "Owned by", better: null, text: (p) => ownedText(p) },
   { label: "Next 5 games", better: "low", value: (p) => avgDifficulty(p, 5),
     text: (p) => `<div class="fixtures">${fixtureChips(teamsById[p.team_id])}</div>` },
   { label: "xPts (next 5)", better: "high", value: (p) => xpts(p, 5), text: (p) => xpts(p, 5).toFixed(1) },

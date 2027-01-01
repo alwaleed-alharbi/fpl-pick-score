@@ -2,7 +2,7 @@
 // They do not need the page, so they are tested on their own (tests/rate.test.js).
 // The weights are our own opinion, and the page says so.
 
-const rateRules = typeof require !== "undefined" ? require("./plan.js") : { bestEleven };
+const rateRules = typeof require !== "undefined" ? require("./plan.js") : { bestEleven, applyTransfers };
 const rateLimits = typeof require !== "undefined" ? require("./rules.js") : { LINE_LIMITS };
 
 // How many of the 100 points each check can give. Together they are 100.
@@ -98,24 +98,32 @@ function cheapestBench(players) {
   return [...prices(true).slice(0, 1), ...prices(false).slice(0, 3)].reduce((sum, price) => sum + price, 0);
 }
 
+// The points of a very strong 11 in the next gameweek (best) and in all the gameweeks (bestAll)
+function strongTeams({ players, budget, gameweeks, xptsOf }) {
+  const money = budget - cheapestBench(players);
+  return {
+    best: strongEleven(players, money, (id) => xptsOf(id, gameweeks[0])).points,
+    bestAll: strongEleven(players, money, (id) => gameweeks.reduce((sum, gw) => sum + xptsOf(id, gw), 0)).points,
+  };
+}
+
 // ---------- the score ----------
 // team: { eleven: [ids], bench: [ids], captain: id or null }, all 15 players
 // players: everybody you could buy; budget: the money of the whole squad; gameweeks: the next ones, soonest first
 // xptsOf(id, gameweek) -> expected points; labelOf(id) -> a key of START_CHANCE
 // Returns { score, checks: [{ name, weight, points, score, ...numbers for the reason }] }, or null for a squad that isn't full.
-function rateTeam({ eleven, bench, captain, players, playersById, budget, gameweeks, xptsOf, labelOf }) {
+// strong: what the very strong teams score, from strongTeams(). Give it to rate many squads quickly.
+function rateTeam(team) {
+  const { eleven, bench, captain, playersById, gameweeks, xptsOf, labelOf } = team;
   if (eleven.length !== 11 || bench.length !== 4) return null;
   const next = (id) => xptsOf(id, gameweeks[0]);
-  const allWeeks = (id) => gameweeks.reduce((sum, gw) => sum + xptsOf(id, gw), 0);
   const chance = (id) => Math.min(1, START_CHANCE[labelOf(id)] / SURE);
-  const money = budget - cheapestBench(players);
+  const { best, bestAll } = team.strong || strongTeams(team);
 
   const mine = total(eleven, next);
-  const best = strongEleven(players, money, next).points;
   const squad = [...eleven, ...bench];
   const mineAll = gameweeks.reduce((sum, gw) =>
     sum + (rateRules.bestEleven(squad, playersById, (id) => xptsOf(id, gw))?.xpts ?? 0), 0);
-  const bestAll = strongEleven(players, money, allWeeks).points;
   const top = eleven.reduce((a, b) => (next(b) > next(a) ? b : a));
   const isStarter = eleven.includes(captain);
 
@@ -138,6 +146,76 @@ function rateTeam({ eleven, bench, captain, players, playersById, budget, gamewe
   return { score: checks.reduce((sum, check) => sum + check.points, 0), checks };
 }
 
+// ---------- weak spots, and how to fix them ----------
+const MIN_FIX = 2; // a smaller gain is not worth your time
+const TRIES = 12; // for each player you could sell, try the 12 best players you can buy
+
+// Up to `most` fixes, each the best one that is left. We try a change, rate the new team, and see how much the
+// score goes up. The free ones come first: your 11, then your captain, then transfers.
+// They follow each other: every fix starts from the team with the fixes before it.
+// team: as in rateTeam; buyable: ids of the players you could buy
+// Returns [{ type: "swap" | "captain" | "transfer", out, in, gain }], gain in points of the score.
+function findFixes(team, buyable, most = 3) {
+  const strong = strongTeams(team);
+  const rate = (t) => rateTeam({ ...t, strong })?.score ?? 0;
+  const fixes = [];
+  let current = team;
+  const take = (type, options) => {
+    const start = rate(current);
+    const rated = options(current).map((option) => ({ ...option, gain: rate(option.team) - start }));
+    const best = rated.sort((a, b) => b.gain - a.gain || b.more - a.more)[0];
+    if (!best || best.gain < MIN_FIX || fixes.length >= most) return false;
+    fixes.push({ type, out: best.out, in: best.in, gain: best.gain });
+    current = best.team;
+    return true;
+  };
+  if (!rate(team)) return [];
+  take("swap", swapOptions);
+  take("captain", captainOptions);
+  while (take("transfer", (t) => transferOptions(t, buyable))); // stops when nothing helps, or at `most`
+  return fixes;
+}
+
+const replaceIn = (ids, out, coming) => ids.map((id) => (id === out ? coming : id));
+
+// Every legal swap of a substitute and a starter that does not lose expected points
+function swapOptions(team) {
+  const { eleven, bench, captain, playersById, xptsOf, gameweeks } = team;
+  const next = (id) => xptsOf(id, gameweeks[0]);
+  const isLegal = (ids) => {
+    const count = (position) => ids.filter((id) => playersById[id].position === position).length;
+    return count("GKP") === 1 && Object.entries(rateLimits.LINE_LIMITS).every(([line, [min, max]]) => count(line) >= min && count(line) <= max);
+  };
+  return bench.flatMap((coming) => eleven
+    .filter((out) => out !== captain && next(coming) > next(out) && isLegal(replaceIn(eleven, out, coming)))
+    .map((out) => ({
+      out, in: coming, more: next(coming) - next(out),
+      team: { ...team, eleven: replaceIn(eleven, out, coming), bench: replaceIn(bench, coming, out) },
+    })));
+}
+
+function captainOptions(team) {
+  const next = (id) => team.xptsOf(id, team.gameweeks[0]);
+  const top = team.eleven.reduce((a, b) => (next(b) > next(a) ? b : a));
+  return top === team.captain ? [] : [{ out: team.captain, in: top, more: 0, team: { ...team, captain: top } }];
+}
+
+// One transfer that fits the budget and the clubs, for a player with more expected points over all the gameweeks
+function transferOptions(team, buyable) {
+  const { eleven, bench, captain, playersById, budget, gameweeks, xptsOf } = team;
+  const squad = [...eleven, ...bench];
+  const allWeeks = new Map([...squad, ...buyable].map((id) => [id, gameweeks.reduce((sum, gw) => sum + xptsOf(id, gw), 0)]));
+  const ranked = [...buyable].sort((a, b) => allWeeks.get(b) - allWeeks.get(a));
+  return squad.filter((out) => out !== captain).flatMap((out) => ranked
+    .filter((id) => playersById[id].position === playersById[out].position && allWeeks.get(id) > allWeeks.get(out))
+    .filter((id) => rateRules.applyTransfers(squad, [{ out, in: id }], playersById, budget).ok)
+    .slice(0, TRIES)
+    .map((id) => ({
+      out, in: id, more: allWeeks.get(id) - allWeeks.get(out),
+      team: { ...team, eleven: replaceIn(eleven, out, id), bench: replaceIn(bench, out, id) },
+    })));
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { WEIGHTS, START_CHANCE, startLabel, strongEleven, cheapestBench, rateTeam };
+  module.exports = { WEIGHTS, START_CHANCE, startLabel, strongEleven, cheapestBench, rateTeam, findFixes };
 }

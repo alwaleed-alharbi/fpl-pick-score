@@ -1,7 +1,7 @@
 // Tests for the "Rate my team" rules in web/rate.js. Run with: node --test tests/*.test.js
 const test = require("node:test");
 const assert = require("node:assert");
-const { WEIGHTS, startLabel, strongEleven, cheapestBench, rateTeam } = require("../web/rate.js");
+const { WEIGHTS, startLabel, strongEleven, cheapestBench, rateTeam, findFixes } = require("../web/rate.js");
 
 // 40 players: 5 goalkeepers, 15 defenders, 15 midfielders, 5 forwards, two in each club.
 // A player's price is 4 to 8, and he is expected to score exactly his price, so more money is more points.
@@ -88,4 +88,38 @@ test("rate: who starts comes from the predicted lineups, or from the injury news
   for (const args of [[file, 20], [null, 19]]) assert.strictEqual(startLabel(player(3, 1), ...args), "likely");
   assert.strictEqual(startLabel(player(3, 0.5), null, 19), "unsure");
   assert.strictEqual(startLabel(player(3, 1, 8), file, 19), "likely"); // a club without a prediction
+});
+
+// The perfect team, but with one weak thing in it
+const everybody = players.map((p) => p.player_id);
+const swapIn = (ids, out, coming) => ids.map((id) => (id === out ? coming : id));
+
+test("rate: a perfect team needs no fixes", () => {
+  assert.deepStrictEqual(findFixes(perfect, everybody), []);
+});
+
+test("rate: first the free fixes, and every fix makes the score better by its gain", () => {
+  const strong = eleven.find((id) => playersById[id].position === "MID");
+  const weak = bench.find((id) => playersById[id].position === "MID");
+  const team = { ...perfect, eleven: swapIn(eleven, strong, weak), bench: swapIn(bench, weak, strong), captain: eleven.at(-1) };
+  const fixes = findFixes(team, []);
+  assert.deepStrictEqual(fixes.map((f) => [f.type, f.in]), [["swap", strong], ["captain", eleven[0]]]);
+  const fixed = rateTeam({ ...team, captain: eleven[0], eleven: swapIn(team.eleven, fixes[0].out, strong), bench: swapIn(team.bench, strong, fixes[0].out) });
+  assert.strictEqual(fixed.score, rateTeam(team).score + fixes[0].gain + fixes[1].gain);
+});
+
+test("rate: a transfer fixes a bench player who never plays, inside the budget", () => {
+  const broken = bench.find((id) => playersById[id].position === "DEF");
+  const team = { ...perfect, labelOf: (id) => (id === broken ? "out" : "likely") };
+  const cost = [...eleven, ...bench].reduce((sum, id) => sum + price(id), 0);
+  const [fix, ...rest] = findFixes({ ...team, budget: cost + 1 }, everybody);
+  assert.deepStrictEqual([fix.type, fix.out, rest.length], ["transfer", broken, 0]);
+  assert.ok(price(fix.in) <= 5 && playersById[fix.in].position === "DEF");
+  assert.deepStrictEqual(findFixes({ ...team, budget: cost }, everybody), []); // nobody better costs the same here
+});
+
+test("rate: never more fixes than asked for, and none for a squad that is not full", () => {
+  const team = { ...perfect, labelOf: (id) => (bench.includes(id) ? "out" : "likely") };
+  assert.strictEqual(findFixes(team, everybody, 2).length, 2);
+  assert.deepStrictEqual(findFixes({ ...team, bench: [] }, everybody), []);
 });

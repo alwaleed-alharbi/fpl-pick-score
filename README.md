@@ -472,6 +472,25 @@ So the rule is **not really better** than repeating the last lineup. What it add
 
 The rule is in `src/lineups/predict_lineups.py` (tested in `tests/test_lineups.py`). The daily refresh saves the predictions in `web/data/lineups.json`. When the newest games are missing, it keeps the old file, and the page does not show predictions for another gameweek.
 
+## How alerts work (issue #89)
+
+On the **Live** page you can switch on alerts for the players in your team: goal, assist, penalty saved, penalty missed, own goal, red card, and not in the lineup. They start switched off.
+
+1. While a game is on, the app asks for new data every minute, on every page. It compares your players with the minute before, and everything new is an alert.
+2. Opening the app in the middle of a game gives no alerts for old goals, and the same goal gives only one alert.
+3. From 90 minutes before kickoff it looks for the real lineups every 5 minutes, and tells you once when your player is not in the first 11. It only says so when it is sure.
+4. You see a message inside the app. When you allow notifications, you also get a real one when you are using something else.
+
+**Install the app on a phone:** open the live site, then iPhone: Safari → Share → Add to Home Screen. Android: Chrome → ⋮ → Install app. On an iPhone, import your team again inside the installed app.
+
+**Limits**
+- Alerts work only while the app is open. A phone usually pauses it when the phone is locked or you use another app, so alerts can be late or missing there. Alerts for a closed app need a server that sends them (not built).
+- They can come a minute or more after the real moment, because they wait for FPL's data.
+- There is no alert when VAR cancels a goal.
+- Your choices are saved in each browser, so a phone and a computer have their own.
+
+The rules are in `web/notify.js` (tested in `tests/notify.test.js`), and `web/sw.js` shows notifications on phones. It saves no files, so you always see the newest version of the app.
+
 ## How the Price Changes page works
 
 FPL's real price algorithm is secret, so this page is a **prediction**, not a fact. `src/prices/build_prices.py` reads the official FPL data (net transfers this gameweek, ownership, price) and ranks players by net transfers as a share of all managers. Strong one-sided pressure is labelled **Likely**; a weaker signal is **Unverified**. Players owned by under 0.5% of managers or unavailable are skipped. It runs in the daily refresh and can be run alone with `python src/prices/build_prices.py`.

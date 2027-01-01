@@ -1197,6 +1197,7 @@ function applyImport(result) {
   captainId = captainPick ? captainPick.player_id : null;
   viceId = vicePick ? vicePick.player_id : null;
   imported = result;
+  restartAlerts();
   localStorage.setItem(IMPORT_KEY, JSON.stringify(result));
   save();
   render();
@@ -1441,6 +1442,8 @@ function showPage() {
   document.querySelector(".nav a.active").scrollIntoView({ block: "nearest", inline: "nearest" }); // the menu scrolls on a phone
   const isGame = page === "live" && isId(firstId) && isId(secondId);
   document.querySelector(".page-head").classList.toggle("compact", isGame); // the scoreboard is the title there
+  $("alertsPanel").hidden = page !== "live" || isGame;
+  if (page === "live" && !isGame) renderAlertsPanel();
   if (isGame) renderLiveGame(Number(firstId), Number(secondId));
   else if (page === "live") renderLive(isId(firstId) ? Number(firstId) : null);
   if (page === "leagues" && isId(firstId) && isId(secondId)) renderRival(firstId, secondId);
@@ -1462,6 +1465,185 @@ const CLUB_COLORS = {
 const clubColor = (team) => CLUB_COLORS[team.team_short] || "#1d7050";
 const gameColors = (game) =>
   `--home:${clubColor(teamsById[game.home.team_id])};--away:${clubColor(teamsById[game.away.team_id])}`;
+
+// Alerts for my players (issue #89). The rules are in web/notify.js. The panel is outside #liveView,
+// because that part is drawn again every minute and would lose your place.
+const ALERTS_KEY = "fpl-pick-score-alerts-v1";
+let alertChoices = cleanChoices(readJson(ALERTS_KEY, null));
+
+function renderAlertsPanel() {
+  const { on, types } = alertChoices;
+  const kinds = Object.entries(ALERT_TYPES).map(([type, [, label]]) =>
+    `<label><input type="checkbox" data-alert="${type}"${types[type] ? " checked" : ""}> ${label}</label>`).join("");
+  $("alertsPanel").innerHTML = `
+    <div class="alerts-head">
+      <div><h2>Alerts for my players</h2>
+        <p>${imported ? "Only while this app is open. They can come a minute or more after the real moment."
+          : `<a href="#/">Import your team</a> first, so we know who your players are.`}</p></div>
+      <label class="switch"><input type="checkbox" id="alertsOn" role="switch" aria-label="Alerts for my players"${on && imported ? " checked" : ""}${imported ? "" : " disabled"}><span></span></label>
+    </div>
+    ${on && imported ? `<div class="alerts-kinds" role="group" aria-label="Kinds of alerts">${kinds}</div>
+      <div class="alerts-foot"><p>${PERMISSION_TEXT[notifyPermission()]}</p>
+        ${notifyPermission() === "default" ? `<button type="button" class="ghost" id="alertsAllow">Allow notifications</button>` : ""}
+        <button type="button" class="ghost" id="alertsTest">Send a test alert</button></div>` : ""}
+    ${isInstalled() ? "" : INSTALL_HELP}`;
+}
+
+// Is this the app from the home screen, and not a page in the browser?
+const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const INSTALL_HELP = `
+  <details class="install-help"><summary>Put the app on your phone</summary>
+    <ul><li><b>iPhone:</b> open this page in Safari and tap Share (if you do not see it, tap ⋯ first). Scroll down and tap Add to Home Screen.</li>
+      <li><b>Android:</b> open this page in Chrome, tap the ⋮ menu, then Install app or Add to Home screen.</li></ul>
+    <p>Then open the app from your home screen. On an iPhone you import your team there once more.</p>
+  </details>`;
+
+// May we show real notifications, outside the page? "granted", "denied", "default" (not asked yet) or "missing"
+const notifyPermission = () => (typeof Notification === "undefined" ? "missing" : Notification.permission);
+const PERMISSION_TEXT = {
+  granted: "You see alerts here, and as notifications when you use something else.",
+  default: "You see alerts inside the app. Allow notifications to see them when you use something else too.",
+  denied: "You see alerts inside the app only, because this browser blocks our notifications. You can change that in the browser's settings for this site.",
+  missing: "You see alerts inside the app only. On an iPhone, notifications need the app on your Home Screen first.",
+};
+
+async function onAlertButton(event) {
+  if (event.target.id === "alertsTest") {
+    return showAlert({ title: "Goal: Test player", body: "This is only a test", tag: "test", href: location.hash }, true);
+  }
+  if (event.target.id !== "alertsAllow") return;
+  await Notification.requestPermission(); // the browser asks you, and remembers your answer
+  renderAlertsPanel();
+}
+
+// Show one alert: { title, body, tag, href }. Inside the app always, and as a real notification when you are
+// not looking at the app. tag: the system shows the same tag only once.
+function showAlert(alert, isTest = false) {
+  const toast = document.createElement("div");
+  toast.className = "toast";
+  toast.innerHTML = `<a><strong></strong><span></span></a><button type="button" aria-label="Close">×</button>`;
+  toast.querySelector("a").href = alert.href;
+  toast.querySelector("strong").textContent = alert.title;
+  toast.querySelector("span").textContent = alert.body;
+  toast.addEventListener("click", () => toast.remove());
+  $("toasts").append(toast);
+  const closeLater = () => setTimeout(() => (document.hidden ? closeLater() : toast.remove()), 12 * 1000);
+  closeLater(); // it waits for you when the page is hidden
+
+  if (notifyPermission() !== "granted" || (document.hasFocus() && !isTest)) return;
+  showNotification(alert);
+}
+
+async function showNotification(alert) {
+  const options = { body: alert.body, tag: alert.tag, icon: "icons/icon-192.png", data: { href: alert.href } };
+  try {
+    const worker = await navigator.serviceWorker?.getRegistration();
+    if (worker?.active) return await worker.showNotification(alert.title, options); // the only way on a phone
+    const note = new Notification(alert.title, options);
+    note.onclick = () => {
+      window.focus();
+      location.hash = alert.href;
+      note.close();
+    };
+  } catch (error) {
+    /* the message inside the app is still there */
+  }
+}
+
+// ---------- watching the games for alerts ----------
+// This runs on every page of the app, next to the Live page. Both use askLive(), so FPL is asked only once.
+const ALERTS_SEEN_KEY = "fpl-pick-score-alerts-seen-v1"; // lineup alerts you already had: one for each player and game
+const ALERTS_LONGEST_WAIT = 60 * 60 * 1000;
+let alertsTimer = null;
+let alertsRun = 0; // goes up when we start again, so an old run stops
+let alertsSnapshot = null;
+
+// Start again from zero: when the app opens, when you use the switch, and when your team changes
+function restartAlerts() {
+  alertsRun++;
+  alertsSnapshot = null;
+  clearTimeout(alertsTimer);
+  if (alertChoices.on && imported) watchAlerts(alertsRun);
+}
+
+async function watchAlerts(run) {
+  clearTimeout(alertsTimer);
+  let wait = LIVE_REFRESH; // after a problem, try again in a minute
+  try {
+    wait = Math.min((await checkAlerts(run)) ?? ALERTS_LONGEST_WAIT, ALERTS_LONGEST_WAIT);
+  } catch (error) {
+    /* no internet or no answer: the next check compares with the same snapshot, so nothing is lost */
+  }
+  if (run !== alertsRun) return;
+  clearTimeout(alertsTimer);
+  alertsTimer = setTimeout(() => watchAlerts(run), wait);
+}
+
+// The first gameweek with games that are not over
+async function alertsGameweek() {
+  let gameweek = data.last_gameweek || 1;
+  const isOver = (game) => gameState(game) === "over" || !game.kickoff;
+  while (gameweek < LAST_GAMEWEEK && (await askLive(gameweek)).games.every(isOver)) gameweek++;
+  return gameweek;
+}
+
+// Look once, show what is new, and return how long to wait for the next look
+async function checkAlerts(run) {
+  const gameweek = await alertsGameweek();
+  const [live, mine] = await Promise.all([askLive(gameweek), myTeamIn(gameweek)]);
+  if (run !== alertsRun) return null;
+  const wait = nextRefresh(live.games, Date.now(), true);
+  if (!mine) return wait; // FPL shows your team for this gameweek only after the deadline
+  const ids = mine.picks.map((pick) => pick.player_id);
+  const { alerts, snapshot } = findAlerts(alertsSnapshot, takeSnapshot(live, ids));
+  alertsSnapshot = snapshot;
+  showAlerts(alerts, live);
+  if (alertChoices.types.not_starting) await checkLineups(live, ids, run);
+  return wait;
+}
+
+async function checkLineups(live, ids, run) {
+  const soon = live.games.filter((game) => gameState(game) === "soon" && lineupsMayBeOut(game, Date.now()));
+  for (const game of soon) {
+    const mineIn = (side) => ids.filter((id) => playersById[id]?.team_id === game[side].team_id);
+    if (!mineIn("home").length && !mineIn("away").length) continue;
+    const lineups = (await matchExtras(game, live))?.lineups;
+    if (run !== alertsRun) return;
+    const seen = readJson(ALERTS_SEEN_KEY, []);
+    const fresh = ["home", "away"].flatMap((side) => lineupAlerts(game.id, lineups?.[side], mineIn(side)))
+      .filter((alert) => !seen.includes(`${game.id}/${alert.player_id}`));
+    if (!fresh.length) continue;
+    const keys = fresh.map((alert) => `${alert.game_id}/${alert.player_id}`);
+    localStorage.setItem(ALERTS_SEEN_KEY, JSON.stringify([...seen, ...keys].slice(-100)));
+    showAlerts(fresh, live);
+  }
+}
+
+function showAlerts(alerts, live) {
+  for (const alert of chosenAlerts(alerts, alertChoices.types)) {
+    const game = live.games.find((g) => g.id === alert.game_id);
+    const [home, away] = [teamsById[game.home.team_id].team_name, teamsById[game.away.team_id].team_name];
+    showAlert({
+      title: alertText(alert, playersById[alert.player_id]?.name ?? "Your player"),
+      body: gameState(game) === "soon" ? `${home} v ${away}` : `${home} ${game.home.score} - ${game.away.score} ${away}`,
+      tag: `${alert.type}/${alert.game_id}/${alert.player_id}/${alert.total}`,
+      href: `#/live/${live.gameweek}/game/${game.id}`,
+    });
+  }
+}
+
+function onAlertChoice(event) {
+  const { id, checked, dataset } = event.target;
+  if (id === "alertsOn") alertChoices.on = checked;
+  else if (dataset.alert) alertChoices.types[dataset.alert] = checked;
+  else return;
+  localStorage.setItem(ALERTS_KEY, JSON.stringify(alertChoices));
+  if (id === "alertsOn") {
+    restartAlerts();
+    renderAlertsPanel(); // the list of kinds opens or closes
+    $("alertsOn").focus();
+  }
+}
 
 // The rules (is a game live, who did what, bonus) are in web/live.js. The data comes from /api/live/<gameweek>.
 const LIVE_MEMORY = 30 * 1000; // the helper has new data every 30 seconds
@@ -2435,6 +2617,7 @@ function forgetTeam() {
   aheadPlan = { startFree: 1, transfers: {}, chips: {} };
   aheadDraft = null;
   imported = null;
+  restartAlerts();
   squad = {};
   captainId = null;
   viceId = null;
@@ -2550,6 +2733,12 @@ function setupEvents() {
     else if (info) return openPlayerInfo(Number(info.dataset.info), null);
     else return;
     renderPrices();
+  });
+  $("alertsPanel").addEventListener("change", onAlertChoice);
+  $("alertsPanel").addEventListener("click", onAlertButton);
+  document.addEventListener("visibilitychange", () => {
+    // phones stop our timer while you are away, so look at once when you come back
+    if (!document.hidden && alertChoices.on && imported) watchAlerts(alertsRun);
   });
   $("liveView").addEventListener("click", (event) => {
     const info = event.target.closest("[data-info]");
@@ -2680,6 +2869,12 @@ async function start() {
   setupEvents();
   render();
   showPage();
+  restartAlerts();
+  // for notifications on a phone; the app also works without it
+  navigator.serviceWorker?.register("sw.js").catch(() => {});
+  navigator.serviceWorker?.addEventListener("message", (event) => {
+    if (event.data?.goTo) location.hash = event.data.goTo;
+  });
 }
 
 start();

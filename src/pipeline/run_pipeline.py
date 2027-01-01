@@ -15,7 +15,7 @@ import duckdb
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backtest import fetch_history, save_ep_next  # noqa: E402
-from export import export_web_data  # noqa: E402
+from export import export_web_data, player_games  # noqa: E402
 from ingestion import fetch_fpl  # noqa: E402
 from lineups import build_lineups  # noqa: E402
 from news import collect_news  # noqa: E402
@@ -83,6 +83,11 @@ def main():
         build_lineups.main()
     except Exception as error:
         print(f"Lineups step skipped: {error}")
+    print("   + last games of every player for his page (optional too)...")
+    try:
+        player_games.main()
+    except Exception as error:
+        print(f"Player games step skipped: {error}")
     print("Extra: saving FPL's ep_next for the backtest (optional)...")
     try:
         bootstrap = json.loads(Path(load_duckdb.latest_file("bootstrap_static")).read_text(encoding="utf-8"))

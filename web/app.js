@@ -789,6 +789,7 @@ function render() {
     .join("");
   benchElement.innerHTML = bench.map(spotHtml).join("");
   renderStats([...rows.flat(), ...bench]);
+  renderRateTeam();
   renderPlanner();
   renderPlanAhead();
   renderSwapBar();
@@ -834,7 +835,62 @@ function renderStats(slots) {
     <div class="stat"><div class="label">Budget left</div><div class="value ${left < 0 ? "over" : ""}">£${left.toFixed(1)}m</div></div>
     <div class="stat"><div class="label">Spent</div><div class="value">£${spent.toFixed(1)}m</div></div>
     <div class="stat"><div class="label">Avg Pick Score</div><div class="value">${average}</div></div>
+    <button type="button" class="stat rate-tile" data-go-rate="1" id="rateTile" hidden></button>
     ${captainCardHtml()}`;
+}
+
+// ---------- rate my team (issue #92) ----------
+// The rules are in web/rate.js. Here we give them the squad on the pitch, and put the reasons into words.
+const RATE_NAMES = { eleven: "Best 11", playing: "Who will play", future: "Next 5 games", bench: "Bench", captain: "Captain" };
+const rateLevel = (score) => (score >= 70 ? "good" : score >= 50 ? "fair" : "weak");
+const RATE_WORDS = { good: "Strong", fair: "Okay", weak: "Weak" };
+
+function myRating() {
+  const { rows, bench } = visibleSlots();
+  const idsIn = (slots) => slots.map((s) => squad[s.id]).filter((id) => playersById[id]);
+  return rateTeam({
+    eleven: idsIn(rows.flat()), bench: idsIn(bench), captain: captainId,
+    players: data.players.filter((p) => p.xp && p.availability > 0),
+    playersById, budget: planBudget(), gameweeks: planGameweeks(), xptsOf: xptsInGameweek,
+    labelOf: (id) => startLabel(playersById[id], predictions, nextGameweek()),
+  });
+}
+
+// One sentence that says why a check got its score
+function rateReason(check) {
+  const names = (ids) => ids.map(playerName).join(", ");
+  const points = (value) => value.toFixed(0);
+  if (check.name === "eleven") return `We expect ${points(check.mine)} points. A very strong 11 for the same money: ${points(check.best)}.`;
+  if (check.name === "future") return `Your best 11s: ${points(check.mine)} points. A very strong 11 for the same money: ${points(check.best)}.`;
+  if (check.name === "playing") return check.risky.length ? `May not start: ${names(check.risky)}.` : "All your starters will probably play.";
+  if (check.name === "bench") return check.ready.length ? `${check.ready.length} of 4 will probably start for their club: ${names(check.ready)}.` : "Nobody on your bench will probably start for his club.";
+  if (!check.captain) return "You have no captain in your 11.";
+  return check.captain === check.top ? `${playerName(check.top)} has the most expected points.` : `${playerName(check.top)} has more expected points than ${playerName(check.captain)}.`;
+}
+
+function renderRateTeam() {
+  const view = $("rateTeam");
+  const rating = myRating();
+  const tile = $("rateTile");
+  tile.hidden = !rating;
+  if (!rating) {
+    view.innerHTML = `<h2>Rate my team</h2><div class="none">Fill all 15 spots (or import your team) to see your score.</div>`;
+    return;
+  }
+  const level = rateLevel(rating.score);
+  tile.innerHTML = `<span class="label">Team score</span><span class="value rate-${level}">${rating.score}<small>/100</small></span>`;
+  view.innerHTML = `
+    <h2>Rate my team</h2>
+    <p class="plan-note">How ready your squad is for gameweek ${nextGameweek()}. The score is <strong>our own opinion</strong>, not a promise of points.</p>
+    <div class="rate">
+      <div class="rate-score rate-${level}"><strong>${rating.score}</strong><span>out of 100</span><b>${RATE_WORDS[level]}</b></div>
+      <ul class="rate-checks">${rating.checks.map((check) => `
+        <li class="rate-${rateLevel(check.score)}">
+          <div><b>${RATE_NAMES[check.name]}</b><span>${check.points} of ${check.weight} points</span></div>
+          <i class="rate-bar" aria-hidden="true"><i style="width:${Math.round(check.score)}%"></i></i>
+          <p>${rateReason(check)}</p>
+        </li>`).join("")}</ul>
+    </div>`;
 }
 
 // ---------- player card with compare ----------
@@ -2837,6 +2893,7 @@ function setupEvents() {
     render();
   });
   statsElement.addEventListener("click", (event) => {
+    if (event.target.closest("[data-go-rate]")) return $("rateTeam").scrollIntoView({ behavior: "smooth" });
     if (!event.target.closest("[data-apply-captain]")) return;
     const [first, second] = suggestedCaptains().map((pick) => pick.player);
     if (first) captainId = first.player_id;
@@ -2870,6 +2927,7 @@ async function start() {
   render();
   showPage();
   restartAlerts();
+  loadPredictions().then(renderRateTeam); // who will probably start
   // for notifications on a phone; the app also works without it
   navigator.serviceWorker?.register("sw.js").catch(() => {});
   navigator.serviceWorker?.addEventListener("message", (event) => {

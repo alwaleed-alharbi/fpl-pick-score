@@ -21,6 +21,16 @@ const clamp = (value) => Math.max(0, Math.min(100, value));
 const shareToScore = (mine, best) => (best > 0 ? clamp((100 * (mine / best - HALF)) / (1 - HALF)) : 0);
 const total = (ids, valueOf) => ids.reduce((sum, id) => sum + valueOf(id), 0);
 
+// How sure we are that a player starts: a key of START_CHANCE. file: web/data/lineups.json, or null.
+// Without a prediction for this gameweek we only know FPL's injury news.
+function startLabel(player, file, gameweek) {
+  const { availability } = player;
+  if (!availability) return "out";
+  const club = file?.gameweek === gameweek ? file.teams?.[player.team_id] : null;
+  if (club) return [...club.eleven, ...club.subs].find((row) => row.player_id === player.player_id)?.sure ?? "out";
+  return availability >= 1 ? "likely" : availability >= 0.75 ? "probably" : availability >= 0.5 ? "unsure" : "could";
+}
+
 // ---------- the best team for the same money ----------
 // A very good 11 for a budget, to compare with: { eleven, points }. Max 3 players per club, like in FPL.
 // Trying every possible team would take far too long. Instead we give money a "price in points" and take the
@@ -49,24 +59,24 @@ function strongEleven(players, budget, pointsOf) {
           chosen.push(row);
           if (chosen.length === 11) break;
         }
-        if (chosen.length < 11 || costOf(chosen) > budget + 0.001) continue;
-        if (!bestOf[d + "-" + m] || pointsIn(chosen) > pointsIn(bestOf[d + "-" + m])) bestOf[d + "-" + m] = chosen;
+        if (chosen.length < 11 || teamCost(chosen) > budget + 0.001) continue;
+        if (!bestOf[d + "-" + m] || teamPoints(chosen) > teamPoints(bestOf[d + "-" + m])) bestOf[d + "-" + m] = chosen;
       }
     }
   }
   const teams = Object.values(bestOf).map((team) => spendTheRest(team, pool, budget));
-  const best = teams.sort((a, b) => pointsIn(b) - pointsIn(a))[0] || [];
-  return { eleven: best.map((row) => row.p.player_id), points: pointsIn(best) };
+  const best = teams.sort((a, b) => teamPoints(b) - teamPoints(a))[0] || [];
+  return { eleven: best.map((row) => row.p.player_id), points: teamPoints(best) };
 }
 
-const costOf = (team) => team.reduce((sum, row) => sum + row.p.price, 0);
-const pointsIn = (team) => team.reduce((sum, row) => sum + row.points, 0);
+const teamCost = (team) => team.reduce((sum, row) => sum + row.p.price, 0);
+const teamPoints = (team) => team.reduce((sum, row) => sum + row.points, 0);
 
 // Swap one player at a time for a better one of the same position, as long as it fits the budget and the clubs
 function spendTheRest(team, pool, budget) {
   const current = [...team];
   for (;;) {
-    const left = budget - costOf(current);
+    const left = budget - teamCost(current);
     let swap = null;
     current.forEach((old, i) => {
       for (const row of pool) {
@@ -92,7 +102,7 @@ function cheapestBench(players) {
 // team: { eleven: [ids], bench: [ids], captain: id or null }, all 15 players
 // players: everybody you could buy; budget: the money of the whole squad; gameweeks: the next ones, soonest first
 // xptsOf(id, gameweek) -> expected points; labelOf(id) -> a key of START_CHANCE
-// Returns { score, checks: [{ name, weight, score, ...numbers for the reason }] }, or null for a squad that isn't full.
+// Returns { score, checks: [{ name, weight, points, score, ...numbers for the reason }] }, or null for a squad that isn't full.
 function rateTeam({ eleven, bench, captain, players, playersById, budget, gameweeks, xptsOf, labelOf }) {
   if (eleven.length !== 11 || bench.length !== 4) return null;
   const next = (id) => xptsOf(id, gameweeks[0]);
@@ -122,11 +132,12 @@ function rateTeam({ eleven, bench, captain, players, playersById, budget, gamewe
     },
     captain: { score: isStarter ? shareToScore(next(captain), next(top)) : 0, captain: isStarter ? captain : null, top },
   };
-  const checks = Object.entries(WEIGHTS).map(([name, weight]) => ({ name, weight, ...scores[name] }));
-  const score = Math.round(checks.reduce((sum, check) => sum + (check.score * check.weight) / 100, 0));
-  return { score, checks };
+  // whole points for each check, so you can add them up yourself and get the score
+  const checks = Object.entries(WEIGHTS).map(([name, weight]) =>
+    ({ name, weight, points: Math.round((scores[name].score * weight) / 100), ...scores[name] }));
+  return { score: checks.reduce((sum, check) => sum + check.points, 0), checks };
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { WEIGHTS, START_CHANCE, strongEleven, cheapestBench, rateTeam };
+  module.exports = { WEIGHTS, START_CHANCE, startLabel, strongEleven, cheapestBench, rateTeam };
 }

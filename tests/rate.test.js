@@ -1,7 +1,7 @@
 // Tests for the "Rate my team" rules in web/rate.js. Run with: node --test tests/*.test.js
 const test = require("node:test");
 const assert = require("node:assert");
-const { WEIGHTS, strongEleven, cheapestBench, rateTeam } = require("../web/rate.js");
+const { WEIGHTS, startLabel, strongEleven, cheapestBench, rateTeam } = require("../web/rate.js");
 
 // 40 players: 5 goalkeepers, 15 defenders, 15 midfielders, 5 forwards, two in each club.
 // A player's price is 4 to 8, and he is expected to score exactly his price, so more money is more points.
@@ -58,6 +58,12 @@ test("rate: a bench that does not play gets a low score", () => {
   assert.deepStrictEqual(result.ready, []);
 });
 
+test("rate: the points of the checks add up to the score", () => {
+  const result = rateTeam({ ...perfect, budget: 75, labelOf: (id) => (id % 3 ? "probably" : "bench") });
+  assert.ok(result.score < 100);
+  assert.strictEqual(result.checks.reduce((sum, c) => sum + c.points, 0), result.score);
+});
+
 test("rate: the captain is compared with the best player of the 11", () => {
   const weak = eleven.find((id) => price(id) === 7);
   const result = check(rateTeam({ ...perfect, captain: weak }), "captain");
@@ -70,4 +76,16 @@ test("rate: the captain is compared with the best player of the 11", () => {
 test("rate: no score for a squad that is not full, and no crash without expected points", () => {
   assert.strictEqual(rateTeam({ ...perfect, bench: bench.slice(1) }), null);
   assert.strictEqual(check(rateTeam({ ...perfect, xptsOf: () => 0 }), "eleven").score, 0);
+});
+
+test("rate: who starts comes from the predicted lineups, or from the injury news without them", () => {
+  const file = { gameweek: 19, teams: { 7: { eleven: [{ player_id: 1, sure: "likely" }], subs: [{ player_id: 2, sure: "could" }] } } };
+  const player = (player_id, availability, team_id = 7) => ({ player_id, availability, team_id });
+  assert.strictEqual(startLabel(player(1, 1), file, 19), "likely");
+  assert.strictEqual(startLabel(player(2, 1), file, 19), "could");
+  assert.strictEqual(startLabel(player(3, 1), file, 19), "out"); // not in the predicted squad
+  assert.strictEqual(startLabel(player(1, 0), file, 19), "out"); // injured after the prediction was made
+  for (const args of [[file, 20], [null, 19]]) assert.strictEqual(startLabel(player(3, 1), ...args), "likely");
+  assert.strictEqual(startLabel(player(3, 0.5), null, 19), "unsure");
+  assert.strictEqual(startLabel(player(3, 1, 8), file, 19), "likely"); // a club without a prediction
 });

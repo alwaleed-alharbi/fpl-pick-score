@@ -26,7 +26,7 @@ FPL managers who want one clean dashboard to compare players, spot hidden value,
 | `sql` | SQL queries |
 | `tests` | Automated tests |
 | `app` and `.streamlit` | First Streamlit data explorer |
-| `src/export` | Writes the data the website reads (`web/data/players.json`), including the radar chart scores |
+| `src/export` | Writes the data the website reads (`web/data/players.json`), including the radar chart scores, and the last 10 gameweeks of every player (`web/data/games.json`) |
 | `src/server` | Small local server for the website and the FPL team import (`--lan` opens it on your phone over Wi-Fi) |
 | `src/prices` | Predicts price rises and falls from transfer trends (`web/data/prices.json`) |
 | `src/ticker` | Rates how hard every team's next 8 gameweeks are (`web/data/ticker.json`) |
@@ -57,6 +57,7 @@ python src/ingestion/fetch_fpl.py          # download raw data from the FPL API
 python src/transform/load_duckdb.py        # build the cleaned tables
 python src/scoring/build_pick_scores.py    # build the pick_scores table
 python src/export/export_web_data.py       # write the data file for the website
+python src/export/player_games.py          # write the last 10 gameweeks of every player (after src/backtest/fetch_history.py)
 python -m pytest -v                        # check the score rules
 node --test tests/*.test.js                # check the website rules (Compare page, team rules, fixture ticker, Plan ahead, chips)
 ```
@@ -516,6 +517,27 @@ In "Best 11", "Next 5 games" and "Captain", half of the best possible points giv
 - It does not know your real bank or the price FPL gives you when you sell.
 
 The rules are in `web/rate.js` (tested in `tests/rate.test.js`).
+
+## How the player page works (issue #93)
+
+Click a player anywhere, then **See his form and last games**. Every player has his own address, for example `#/player/366`.
+
+| Part | What it shows |
+| --- | --- |
+| Points and expected points | His last 10 finished gameweeks: bars for real points, a line for xPts, both on the same scale |
+| Next games | If he will probably start, and his next 5 games with difficulty and xPts |
+| Price and ownership | How both changed, at the deadline of each gameweek |
+| Every gameweek | Points, xPts, minutes, goals, assists, clean sheets and bonus |
+
+**Better or worse than expected?** We compare all his points with all his xPts, also for the gameweeks he missed. Half a point per gameweek or more apart counts as better or worse. Less than that is "about as expected".
+
+**Limits**
+- We did not save the xPts of old gameweeks. The backtest works them out again, using only the games before each gameweek, but without the injury news of that time.
+- A double gameweek is one bar: the two games are added together.
+- Ownership is the share of all managers at the deadline, so FPL's number today can be different.
+- Ten gameweeks is a small sample. One big game can make a player look better than he is.
+
+`src/export/player_games.py` writes `web/data/games.json` in the daily refresh (tested in `tests/test_player_games.py`). The rules and the sizes of the charts are in `web/player.js` (tested in `tests/player.test.js`).
 
 ## How the Price Changes page works
 

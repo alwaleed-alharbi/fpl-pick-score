@@ -1002,6 +1002,7 @@ function openDetail(slotId, position) {
         <div class="fact"><div class="label">Budget for swap</div><div class="value">£${budgetForSlot.toFixed(1)}m</div></div>
       </div>
     </div>
+    ${playerPageLink(player)}
     <h3>Next 5 games</h3>
     <div class="fixtures">${fixtureChips(team)}</div>
     <h3>Better options (same position, fits your budget)</h3>
@@ -1033,6 +1034,9 @@ function openDetail(slotId, position) {
   detailOverlay.hidden = false;
 }
 
+// The button on both player cards that opens his own page (issue #93)
+const playerPageLink = (player) => `<a class="swap wide page-link" href="#/player/${player.player_id}">See his form and last games ›</a>`;
+
 // Read-only player card, used by the Transfer planner (the player is not in a slot, or is going out)
 function openPlayerInfo(playerId, swapSlot) {
   const player = playersById[playerId];
@@ -1056,6 +1060,7 @@ function openPlayerInfo(playerId, swapSlot) {
         <div class="fact"><div class="label">Status</div><div class="value">${availability}</div></div>
       </div>
     </div>
+    ${playerPageLink(player)}
     <h3>Next 5 games</h3>
     <div class="fixtures">${fixtureChips(team)}</div>
     ${swapSlot ? `<button class="swap wide" data-info-swap="${playerId}" data-info-swap-slot="${swapSlot}">Swap this player into my team</button>` : ""}`;
@@ -1506,9 +1511,11 @@ function comparisonHtml({ both, onlyMine, onlyTheirs, captains }, me, rival) {
 function showPage() {
   // "#/leagues/751371/team/851185" -> page "leagues", league 751371, the team of manager 851185
   // "#/live/18/game/176" -> page "live", gameweek 18, game 176
+  // "#/player/366" -> page "player", player 366
   const [, name, firstId, , secondId] = location.hash.split("/");
   const isId = (text) => /^\d{1,9}$/.test(text || "");
-  const page = ["live", "leagues", "fixtures", "news", "prices", "compare"].includes(name) ? name : "team";
+  document.title = "FPL Pick Score";
+  const page = ["live", "leagues", "fixtures", "news", "prices", "compare", "player"].includes(name) ? name : "team";
   $("teamView").hidden = page !== "team";
   $("liveView").hidden = page !== "live";
   $("leaguesView").hidden = page !== "leagues";
@@ -1516,6 +1523,7 @@ function showPage() {
   $("newsView").hidden = page !== "news";
   $("pricesView").hidden = page !== "prices";
   $("compareView").hidden = page !== "compare";
+  $("playerView").hidden = page !== "player";
   $("navCompare").classList.toggle("active", page === "compare");
   $("navPrices").classList.toggle("active", page === "prices");
   $("navTeam").classList.toggle("active", page === "team");
@@ -1553,9 +1561,9 @@ function showPage() {
   }
   $("navTeam").textContent = teamName || "My Team";
   $("forgetTeam").hidden = !imported;
-  document.querySelector(".nav a.active").scrollIntoView({ block: "nearest", inline: "nearest" }); // the menu scrolls on a phone
+  document.querySelector(".nav a.active")?.scrollIntoView({ block: "nearest", inline: "nearest" }); // the menu scrolls on a phone
   const isGame = page === "live" && isId(firstId) && isId(secondId);
-  document.querySelector(".page-head").classList.toggle("compact", isGame); // the scoreboard is the title there
+  document.querySelector(".page-head").classList.toggle("compact", isGame || page === "player"); // these pages have their own title
   $("alertsPanel").hidden = page !== "live" || isGame;
   if (page === "live" && !isGame) renderAlertsPanel();
   if (isGame) renderLiveGame(Number(firstId), Number(secondId));
@@ -1567,6 +1575,197 @@ function showPage() {
   if (page === "news") renderNews();
   if (page === "prices") renderPrices();
   if (page === "compare") renderCompare();
+  if (page === "player") renderPlayer(Number(firstId));
+}
+
+// ---------- player page (issue #93) ----------
+// The rules and the sizes of the chart are in web/player.js.
+const POSITION_NAMES = { GKP: "Goalkeeper", DEF: "Defender", MID: "Midfielder", FWD: "Forward" };
+let gamesFile = null; // everybody's last games, loaded when you open the first player page
+async function loadGames() {
+  if (gamesFile) return gamesFile;
+  const response = await fetch("data/games.json", { cache: "no-store" }).catch(() => null);
+  gamesFile = response?.ok ? await response.json().catch(() => null) : null;
+  return gamesFile;
+}
+
+async function renderPlayer(id) {
+  const view = $("playerView");
+  const here = location.hash;
+  const player = playersById[id];
+  const back = `<button type="button" class="back-link" data-back="1">‹ Back</button>`;
+  if (!player) {
+    view.innerHTML = `${back}<div class="notice">We don't know this player.</div>`;
+    return;
+  }
+  document.title = `${player.name} · FPL Pick Score`;
+  view.innerHTML = `${back}${playerHeadHtml(player)}<section class="player-card" id="playerForm"><div class="notice" role="status">Loading his games...</div></section>`;
+  const [file, lineups] = await Promise.all([loadGames(), loadPredictions()]);
+  if (location.hash !== here) return; // you left the page meanwhile
+  const rows = playerGames(file, id);
+  $("playerForm").innerHTML = rows.length ? formHtml(rows) : `<h2>Form</h2><p class="plan-note">${file ? "He has not played this season." : "His games are not here yet. Try again later."}</p>`;
+  if (rows.length) drawFormChart(rows);
+  $("playerForm").insertAdjacentHTML("afterend", nextGamesHtml(player, lineups) + (rows.length ? trendsHtml(rows) + gamesTableHtml(rows) : ""));
+}
+
+// Will he start? The words for every answer of startLabel (web/rate.js)
+const START_WORDS = {
+  likely: "He will very likely start.",
+  probably: "He will probably start.",
+  unsure: "He may start, but we are not sure.",
+  could: "He could start, but the bench is more likely.",
+  bench: "He will probably be on the bench.",
+  out: "We don't expect him to start.",
+};
+
+function nextGamesHtml(player, lineups) {
+  const gameweek = nextGameweek();
+  const hasPrediction = lineups?.gameweek === gameweek && lineups.teams?.[player.team_id];
+  const answer = !player.availability ? "He is not available: injured, suspended or gone."
+    : hasPrediction ? START_WORDS[startLabel(player, lineups, gameweek)]
+    : "We have no predicted lineup for his team yet.";
+  const chance = player.availability > 0 && player.availability < 1 ? ` FPL gives him a ${Math.round(player.availability * 100)}% chance to play.` : "";
+  const games = teamsById[player.team_id].fixtures.map((game, i) => {
+    const level = game.diff <= 2 ? "easy" : game.diff >= 4 ? "hard" : "medium";
+    const word = { easy: "Easy", medium: "Medium", hard: "Hard" }[level];
+    const points = player.xp?.[i] === undefined ? "" : `<small>${player.xp[i].toFixed(1)} xPts</small>`;
+    return `<li><span>GW${game.gw}</span><strong>${teamsById[game.opp].team_short} (${game.home ? "H" : "A"})</strong><span class="chip ${level}">${word}</span>${points}</li>`;
+  }).join("");
+  return `
+    <section class="player-card">
+      <h2>Next games</h2>
+      <p class="form-summary"><strong>Gameweek ${gameweek}: ${answer}</strong>${chance}</p>
+      <ol class="next-games">${games}</ol>
+    </section>`;
+}
+
+function trendsHtml(rows) {
+  const [width, height] = [260, 64];
+  const trend = (title, name, minSpan, show, showChange = show) => {
+    const line = trendLine(rows, name, width, height, minSpan);
+    if (!line) return "";
+    const [x, y] = line.points.at(-1);
+    const change = line.change === 0 ? "No change" : `${line.change > 0 ? "▲ Up" : "▼ Down"} ${showChange(Math.abs(line.change))}`;
+    return `
+      <div class="trend">
+        <h3>${title}</h3>
+        <p><strong>${show(line.last)}</strong> <span>${change} since GW${rows[0].gw}</span></p>
+        <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${title}: from ${show(line.first)} to ${show(line.last)}">
+          <polyline class="trend-line" points="${line.points.map((point) => point.join(",")).join(" ")}"/>
+          <circle class="trend-dot" cx="${x}" cy="${y}" r="5"/>
+        </svg>
+        <div class="trend-ends"><span>GW${rows[0].gw}: ${show(line.first)}</span><span>GW${rows.at(-1).gw}: ${show(line.last)}</span></div>
+      </div>`;
+  };
+  return `
+    <section class="player-card">
+      <h2>Price and ownership</h2>
+      <div class="trends">
+        ${trend("Price", "price", 0.5, (value) => `£${value.toFixed(1)}m`)}
+        ${trend("Managers who own him", "owned", 5, (value) => `${value.toFixed(1)}%`,
+          (value) => `${value.toFixed(1)} percentage points`) /* from 5% to 33% is +28 points, not +28% */}
+      </div>
+      <p class="plan-note">Both are from the deadline of each gameweek, so today's numbers can be a little different.</p>
+    </section>`;
+}
+
+function gamesTableHtml(rows) {
+  const columns = [["Pts", "Points", "points"], ["xPts", "Expected points", "xpts"], ["Min", "Minutes", "minutes"], ["G", "Goals", "goals"], ["A", "Assists", "assists"], ["CS", "Clean sheets", "clean_sheets"], ["Bon", "Bonus points", "bonus"]];
+  const cell = (row, name) => {
+    const value = row[name];
+    const text = value === null ? "–" : name === "xpts" ? value.toFixed(1) : value;
+    return `<td class="${value ? "" : "zero"}${name === "points" ? " main" : ""}">${text}</td>`;
+  };
+  return `
+    <section class="player-card">
+      <h2>Every gameweek</h2>
+      <div class="games-scroll" tabindex="0" role="region" aria-label="His last gameweeks">
+        <table class="games-table">
+          <thead><tr><th scope="col">Game</th>${columns.map(([short, full]) => `<th scope="col"><abbr title="${full}">${short}</abbr></th>`).join("")}</tr></thead>
+          <tbody>${[...rows].reverse().map((row) => `
+            <tr class="${row.minutes ? "" : "missed"}"><th scope="row"><b>GW${row.gw}</b> ${opponentsText(row.games)}</th>${columns.map(([, , name]) => cell(row, name)).join("")}</tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+      <p class="plan-note">Newest first. G = goals, A = assists, CS = clean sheets, Bon = bonus points. Grey rows: he didn't play.</p>
+    </section>`;
+}
+
+function playerHeadHtml(player) {
+  const team = teamsById[player.team_id];
+  const stat = (value, label) => `<div><strong>${value}</strong><span>${label}</span></div>`;
+  return `
+    <section class="star player-head" style="--club:${clubColor(team)}">
+      <img class="star-photo" src="${photoUrl(player.player_code)}" alt="">
+      <div class="star-text">
+        <span class="star-label">${escapeHtml(team.team_name)} · ${POSITION_NAMES[player.position]}</span>
+        <h2>${escapeHtml(player.name)}</h2>
+        <div class="star-stats">
+          ${stat(`£${player.price.toFixed(1)}m`, "Price")}${stat(player.total_points, "Points")}${stat(ppgText(player), "Per game")}${stat(scoreText(player), "Pick Score")}
+        </div>
+      </div>
+    </section>`;
+}
+
+const FORM_WORDS = { better: "better than expected", worse: "worse than expected", same: "about as expected" };
+
+function formHtml(rows) {
+  const form = formSummary(rows);
+  const summary = form ? `<p class="form-summary"><strong>${form.points} points, ${form.expected.toFixed(0)} expected.</strong> In the last ${form.gameweeks} gameweeks he did ${FORM_WORDS[form.verdict]}, and played in ${form.played} of them.</p>` : "";
+  return `
+    <h2>Points and expected points</h2>
+    ${summary}
+    <ul class="chart-key"><li><i class="key-bar"></i>Real points</li><li><i class="key-line"></i>Expected points (xPts)</li></ul>
+    <div id="formChart"></div>
+    <p class="chart-read" id="chartRead" aria-live="polite">Tap a gameweek to see its numbers.</p>
+    <p class="plan-note">We worked out the expected points again later, using only the games before each gameweek. They don't know the injury news of that time.</p>`;
+}
+
+// "FUL (A)", or both games of a double gameweek
+const opponentsText = (games) => games.map(([team, home]) => `${teamsById[team].team_short} (${home ? "H" : "A"})`).join(" + ");
+
+function gameweekText({ gw, games, points, xpts, minutes }) {
+  const expected = xpts === null ? "" : `, ${xpts.toFixed(1)} expected`;
+  return `Gameweek ${gw}, ${opponentsText(games)}: ${points} point${points === 1 ? "" : "s"}${expected}. ${minutes ? `He played ${minutes} minutes.` : "He didn't play."}`;
+}
+
+let chartRows = []; // to draw the chart again when the window changes its size
+function drawFormChart(rows = chartRows) {
+  const box = $("formChart");
+  chartRows = rows;
+  if (!box || !box.clientWidth) return;
+  const width = box.clientWidth;
+  const height = width < 500 ? 230 : 290;
+  const { ticks, zero, bars, line, best } = formChart(rows, width, height);
+  const column = (bar, i) => {
+    const { row } = bar;
+    const short = row.games.length > 1 ? "2 games" : teamsById[row.games[0][0]].team_short;
+    return `
+      <g class="chart-column" tabindex="0" role="img" aria-label="${escapeHtml(gameweekText(row))}" data-column="${i}">
+        <rect class="chart-hit" x="${bar.left}" y="0" width="${bar.slot}" height="${height}"/>
+        ${bar.height ? `<path class="chart-bar" d="${barPath(bar, row.points < 0)}"/>` : ""}
+        ${i === best ? `<text class="chart-best" x="${bar.middle}" y="${bar.y - 7}">${row.points}</text>` : ""}
+        <text class="chart-gw" x="${bar.middle}" y="${height - 21}">${width < 500 ? "" : "GW"}${row.gw}</text>
+        <text class="chart-opp" x="${bar.middle}" y="${height - 5}">${short}</text>
+      </g>`;
+  };
+  box.innerHTML = `
+    <svg class="form-chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="group" aria-label="Points and expected points for each gameweek">
+      ${ticks.map((t) => `<line class="chart-grid" x1="28" x2="${width}" y1="${t.y}" y2="${t.y}"/><text class="chart-tick" x="20" y="${t.y + 4}">${t.value}</text>`).join("")}
+      ${bars.map(column).join("")}
+      <line class="chart-zero" x1="28" x2="${width}" y1="${zero}" y2="${zero}"/>
+      <polyline class="chart-line" points="${line.map((point) => point.join(",")).join(" ")}"/>
+      ${line.map(([x, y]) => `<circle class="chart-dot" cx="${x}" cy="${y}" r="5"/>`).join("")}
+    </svg>`;
+}
+
+// Point at, tap or tab to a gameweek: it lights up, and its numbers are under the chart
+function readColumn(event) {
+  const column = event.target.closest("[data-column]");
+  if (!column) return;
+  $("playerView").querySelectorAll(".chart-column.on").forEach((c) => c.classList.remove("on"));
+  column.classList.add("on");
+  $("chartRead").textContent = gameweekText(chartRows[column.dataset.column]);
 }
 
 // ---------- live page (issue #86) ----------
@@ -2505,7 +2704,7 @@ function renderCompareChips() {
     return `
       <span class="compare-chip">
         <img src="${shirtUrl(team.team_code)}" alt="">
-        <strong>${escapeHtml(p.name)}</strong><span>${team.team_short} · £${p.price.toFixed(1)}m</span>
+        <a class="chip-name" href="#/player/${p.player_id}">${escapeHtml(p.name)}</a><span>${team.team_short} · £${p.price.toFixed(1)}m</span>
         <button type="button" data-compare-remove="${p.player_id}" aria-label="Remove ${escapeHtml(p.name)}">×</button>
       </span>`;
   }).join("") + hint;
@@ -2950,6 +3149,13 @@ function setupEvents() {
     save();
     render();
   });
+  for (const type of ["mouseover", "focusin", "click"]) $("playerView").addEventListener(type, readColumn);
+  $("playerView").addEventListener("click", (event) => {
+    if (!event.target.closest("[data-back]")) return;
+    if (history.length > 1) history.back();
+    else location.hash = "#/";
+  });
+  window.addEventListener("resize", () => drawFormChart());
   $("rateTeam").addEventListener("click", (event) => {
     const button = event.target.closest("[data-fix]");
     if (button) useFix(button.dataset);
@@ -2964,8 +3170,9 @@ function setupEvents() {
     render();
   });
   window.addEventListener("hashchange", () => {
+    closeDetail(); // the card stays behind when you open his page
     showPage();
-    if (/^#\/(leagues|live)/.test(location.hash)) window.scrollTo(0, 0); // a new table or game starts at the top
+    if (/^#\/(leagues|live|player)/.test(location.hash)) window.scrollTo(0, 0); // a new table or game starts at the top
   });
 }
 

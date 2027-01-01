@@ -491,6 +491,32 @@ On the **Live** page you can switch on alerts for the players in your team: goal
 
 The rules are in `web/notify.js` (tested in `tests/notify.test.js`), and `web/sw.js` shows notifications on phones. It saves no files, so you always see the newest version of the app.
 
+## How Rate my team works (issue #92)
+
+On **My Team** you get one score out of 100 for your squad, made of five checks. The weights are our own opinion, and the page says so.
+
+| Check | Points | What it compares |
+| --- | --- | --- |
+| Best 11 | 35 | The expected points of your 11 next gameweek, against a very strong 11 for the same money |
+| Who will play | 20 | How often players with the same label in our predicted lineups really started |
+| Next 5 games | 20 | Your best 11s in the next 5 gameweeks, against a very strong 11 for the same money |
+| Bench | 15 | How likely your 4 substitutes are to start for their club |
+| Captain | 10 | Your captain against the player with the most expected points in your 11 |
+
+In "Best 11", "Next 5 games" and "Captain", half of the best possible points gives 0, and the best gives everything. Money in the bank is only a note, because saving it can be a good plan.
+
+**Weak spots:** the app tries every legal swap, captain and transfer, rates the new team, and shows up to 3 changes that make the score clearly better. Free changes come first. A transfer opens in Plan ahead, where you see its cost.
+
+**Does the score mean anything?** We rated the 23 teams of one mini-league after gameweek 18 and compared the score with their points this season. The correlation is 0.78 for all teams, but only 0.43 for the top 16, so a few weak teams at the bottom make it look better than it is. It is not proof: the score looks at the next games, and the season points are from the past.
+
+**Limits**
+- It depends on our expected points and predicted lineups, and both are guesses.
+- A higher score is not always more points: a better bench helps the score, but it only gives points with a Bench Boost or when a starter misses his game.
+- The "very strong 11" is close to the best possible team, not exactly the best.
+- It does not know your real bank or the price FPL gives you when you sell.
+
+The rules are in `web/rate.js` (tested in `tests/rate.test.js`).
+
 ## How the Price Changes page works
 
 FPL's real price algorithm is secret, so this page is a **prediction**, not a fact. `src/prices/build_prices.py` reads the official FPL data (net transfers this gameweek, ownership, price) and ranks players by net transfers as a share of all managers. Strong one-sided pressure is labelled **Likely**; a weaker signal is **Unverified**. Players owned by under 0.5% of managers or unavailable are skipped. It runs in the daily refresh and can be run alone with `python src/prices/build_prices.py`.

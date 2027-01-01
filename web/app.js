@@ -398,9 +398,7 @@ const ideaFreeTransfers = () => (ideaChip() ? MAX_FREE_TRANSFERS : aheadPlan.sta
 
 // The best options for the coming gameweek (suggestTransfers in web/plan.js): { one: [...], two: [...] }
 function aheadIdeas() {
-  const candidates = data.players
-    .filter((p) => (p.minutes || 0) >= MIN_MINUTES_FOR_SUGGESTION && p.availability > 0)
-    .map((p) => p.player_id);
+  const candidates = buyableIds();
   return suggestTransfers({
     squad: aheadSquad(), candidates, startFree: ideaFreeTransfers(), gameweeks: ideaGameweeks(),
     playersById, budget: planBudget(), xptsOf: xptsInGameweek, isEasier: hasEasierGames, position: aheadPosition,
@@ -789,6 +787,7 @@ function render() {
     .join("");
   benchElement.innerHTML = bench.map(spotHtml).join("");
   renderStats([...rows.flat(), ...bench]);
+  renderRateTeam();
   renderPlanner();
   renderPlanAhead();
   renderSwapBar();
@@ -834,7 +833,122 @@ function renderStats(slots) {
     <div class="stat"><div class="label">Budget left</div><div class="value ${left < 0 ? "over" : ""}">£${left.toFixed(1)}m</div></div>
     <div class="stat"><div class="label">Spent</div><div class="value">£${spent.toFixed(1)}m</div></div>
     <div class="stat"><div class="label">Avg Pick Score</div><div class="value">${average}</div></div>
+    <button type="button" class="stat rate-tile" data-go-rate="1" id="rateTile" hidden></button>
     ${captainCardHtml()}`;
+}
+
+// ---------- rate my team (issue #92) ----------
+// The rules are in web/rate.js. Here we give them the squad on the pitch, and put the reasons into words.
+const RATE_NAMES = { eleven: "Best 11", playing: "Who will play", future: "Next 5 games", bench: "Bench", captain: "Captain" };
+const rateLevel = (score) => (score >= 70 ? "good" : score >= 50 ? "fair" : "weak");
+const RATE_WORDS = { good: "Strong", fair: "Okay", weak: "Weak" };
+
+function teamToRate() {
+  const { rows, bench } = visibleSlots();
+  const idsIn = (slots) => slots.map((s) => squad[s.id]).filter((id) => playersById[id]);
+  return {
+    eleven: idsIn(rows.flat()), bench: idsIn(bench), captain: captainId,
+    players: data.players.filter((p) => p.xp && p.availability > 0),
+    playersById, budget: planBudget(), gameweeks: planGameweeks(), xptsOf: xptsInGameweek,
+    labelOf: (id) => startLabel(playersById[id], predictions, nextGameweek()),
+  };
+}
+// the players worth buying: the same ones as in Plan ahead
+const buyableIds = () => data.players
+  .filter((p) => (p.minutes || 0) >= MIN_MINUTES_FOR_SUGGESTION && p.availability > 0).map((p) => p.player_id);
+
+// One sentence that says why a check got its score
+function rateReason(check) {
+  const names = (ids) => ids.map(playerName).join(", ");
+  const points = (value) => value.toFixed(0);
+  if (check.name === "eleven") return `We expect ${points(check.mine)} points. A very strong 11 for the same money: ${points(check.best)}.`;
+  if (check.name === "future") return `Your best 11s: ${points(check.mine)} points. A very strong 11 for the same money: ${points(check.best)}.`;
+  if (check.name === "playing") return check.risky.length ? `May not start: ${names(check.risky)}.` : "All your starters will probably play.";
+  if (check.name === "bench") return check.ready.length ? `${check.ready.length} of 4 will probably start for their club: ${names(check.ready)}.` : "Nobody on your bench will probably start for his club.";
+  if (!check.captain) return "You have no captain in your 11.";
+  return check.captain === check.top ? `${playerName(check.top)} has the most expected points.` : `${playerName(check.top)} has more expected points than ${playerName(check.captain)}.`;
+}
+
+function renderRateTeam() {
+  const view = $("rateTeam");
+  const team = teamToRate();
+  const rating = rateTeam(team);
+  const tile = $("rateTile");
+  tile.hidden = !rating;
+  if (!rating) {
+    view.innerHTML = `<h2>Rate my team</h2><div class="none">Fill all 15 spots (or import your team) to see your score.</div>`;
+    return;
+  }
+  const level = rateLevel(rating.score);
+  tile.innerHTML = `<span class="label">Team score</span><span class="value rate-${level}">${rating.score}<small>/100</small></span>`;
+  view.innerHTML = `
+    <h2>Rate my team</h2>
+    <p class="plan-note">How ready your squad is for gameweek ${nextGameweek()}. The score is <strong>our own opinion</strong>, not a promise of points.</p>
+    <div class="rate">
+      <div class="rate-score rate-${level}"><strong>${rating.score}</strong><span>out of 100</span><b>${RATE_WORDS[level]}</b></div>
+      <ul class="rate-checks">${rating.checks.map((check) => `
+        <li class="rate-${rateLevel(check.score)}">
+          <div><b>${RATE_NAMES[check.name]}</b><span>${check.points} of ${check.weight} points</span></div>
+          <i class="rate-bar" aria-hidden="true"><i style="width:${Math.round(check.score)}%"></i></i>
+          <p>${rateReason(check)}</p>
+        </li>`).join("")}</ul>
+    </div>
+    <p class="plan-note rate-money">${moneyNote()}</p>
+    ${fixesHtml(findFixes(team, buyableIds()))}`;
+}
+
+// Money in the bank gives no points in the score: saving it for a transfer can be a good plan
+function moneyNote() {
+  const left = BUDGET - squadCost(aheadSquad(), playersById);
+  const text = left >= 1 ? `£${left.toFixed(1)}m of your £${BUDGET}m is not used. A better player could help, if you are not saving it for a transfer.`
+    : "Almost all your money is in your players.";
+  return `<strong>Money in the bank:</strong> ${text} This is from today's prices and is not part of the score.`;
+}
+
+const FIX_TITLES = { swap: "Change your 11", captain: "Change your captain", transfer: "Make a transfer" };
+const FIX_BUTTONS = { swap: "Swap them", captain: "Make him captain", transfer: "Try in Plan ahead" };
+
+function fixesHtml(fixes) {
+  if (!fixes.length) return `<p class="plan-note">We found no change that makes your score clearly better. Good job!</p>`;
+  const points = (id) => xptsInGameweek(id, nextGameweek()).toFixed(1);
+  const person = (id) => `<b>${playerName(id)}</b> (${points(id)})`;
+  const text = ({ type, out, in: coming }) => {
+    if (type === "captain") return `${person(coming)}${out ? ` instead of ${person(out)}` : ""}.`;
+    if (type === "swap") return `Start ${person(coming)} and put ${person(out)} on the bench.`;
+    return `Sell ${person(out)} and buy ${person(coming)}, £${playersById[coming].price.toFixed(1)}m.`;
+  };
+  return `
+    <h3 class="fixes-title">Your weak spots</h3>
+    <p class="plan-note">The best changes we found, free ones first. The number after a name is his expected points in gameweek ${nextGameweek()}. Do them in this order: each one starts from the team after the one before it.</p>
+    <ol class="fixes">${fixes.map((fix) => `
+      <li><div><strong>${FIX_TITLES[fix.type]} <em>+${fix.gain} score</em></strong><p>${text(fix)}</p></div>
+        <button type="button" class="ghost" data-fix="${fix.type}" data-out="${fix.out ?? ""}" data-in="${fix.in}">${FIX_BUTTONS[fix.type]}</button></li>`).join("")}</ol>
+    ${fixes.some((fix) => fix.type === "transfer") ? `<p class="plan-note">A transfer above your free ones costs 4 points in FPL. A better bench helps most when you play your Bench Boost, or when a starter misses his game.</p>` : ""}`;
+}
+
+// "Swap them" and "Make him captain" change the team on this page. A transfer goes to Plan ahead,
+// where you see what it costs and what it gives over the next games.
+function useFix({ fix, out, in: coming }) {
+  const [outId, inId] = [Number(out), Number(coming)];
+  if (fix === "transfer") {
+    const week = aheadPlan.transfers[nextGameweek()] || [];
+    aheadPlan.transfers[nextGameweek()] = [...week.filter((t) => t.out !== outId && t.in !== inId), { out: outId, in: inId }];
+    savePlan();
+    $("planAhead").scrollIntoView({ behavior: "smooth" });
+    return;
+  }
+  if (fix === "captain") {
+    if (viceId === inId) viceId = captainId; // the old captain becomes the vice-captain
+    captainId = inId;
+  } else {
+    const slotOf = (id) => allSlots().find((s) => squad[s.id] === id).id;
+    const result = substitute(squad, positionOfPlayer, currentFormation(), slotOf(inId), slotOf(outId));
+    if (!result.ok) return;
+    squad = result.squad;
+    formationSelect.value = result.formation;
+  }
+  save();
+  render();
 }
 
 // ---------- player card with compare ----------
@@ -2836,7 +2950,12 @@ function setupEvents() {
     save();
     render();
   });
+  $("rateTeam").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-fix]");
+    if (button) useFix(button.dataset);
+  });
   statsElement.addEventListener("click", (event) => {
+    if (event.target.closest("[data-go-rate]")) return $("rateTeam").scrollIntoView({ behavior: "smooth" });
     if (!event.target.closest("[data-apply-captain]")) return;
     const [first, second] = suggestedCaptains().map((pick) => pick.player);
     if (first) captainId = first.player_id;
@@ -2870,6 +2989,7 @@ async function start() {
   render();
   showPage();
   restartAlerts();
+  loadPredictions().then(renderRateTeam); // who will probably start
   // for notifications on a phone; the app also works without it
   navigator.serviceWorker?.register("sw.js").catch(() => {});
   navigator.serviceWorker?.addEventListener("message", (event) => {

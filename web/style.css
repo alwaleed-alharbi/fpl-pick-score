@@ -1105,3 +1105,39 @@ a.league-card:hover, a.league-card:focus-visible { border-color: var(--brand-3);
 .install-help summary { padding: 6px 0; font-weight: 700; color: var(--brand); cursor: pointer; }
 .install-help ul { margin: 4px 0 8px; padding-left: 20px; display: grid; gap: 6px; }
 .install-help p { margin: 0; }
+
+/* ---------- rate my team (issue #92) ---------- */
+#rateTeam { scroll-margin-top: 80px; }
+.rate { display: grid; grid-template-columns: 190px 1fr; gap: 24px; align-items: center; margin-top: 14px; }
+.rate-good { --level: #1d7050; }
+.rate-fair { --level: #a86a00; }
+.rate-weak { --level: #c0392f; }
+.rate-score { display: grid; justify-items: center; align-content: center; gap: 2px; padding: 22px 12px; border: 3px solid var(--level); border-radius: 20px; text-align: center; }
+.rate-score strong { font-family: var(--font-display); font-size: 4.6rem; line-height: 0.95; color: var(--level); }
+.rate-score span { font-size: 0.8rem; color: var(--muted); }
+.rate-score b { margin-top: 6px; padding: 3px 14px; border-radius: 999px; background: var(--level); color: #fff; font-size: 0.85rem; }
+.rate-checks { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.rate-checks div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.rate-checks span { font-size: 0.8rem; font-weight: 700; color: var(--level); white-space: nowrap; }
+.rate-checks p { margin: 4px 0 0; font-size: 0.85rem; color: var(--muted); }
+.rate-bar { display: block; height: 8px; margin-top: 5px; border-radius: 999px; background: var(--tint); overflow: hidden; }
+.rate-bar i { display: block; height: 100%; border-radius: inherit; background: var(--level); }
+.rate-tile { font: inherit; text-align: left; cursor: pointer; }
+.rate-tile[hidden] { display: none; }
+.rate-tile .label, .rate-tile .value { display: block; }
+.rate-tile .value { color: var(--level); }
+.rate-tile small { font-size: 1rem; }
+.rate-tile:hover, .rate-tile:focus-visible { border-color: var(--brand-3); }
+@media (max-width: 620px) { .rate { grid-template-columns: 1fr; gap: 18px; } }
+#planAhead { scroll-margin-top: 80px; }
+.fixes-title { margin: 22px 0 2px; font-size: 1.05rem; color: var(--brand); }
+.fixes { display: grid; gap: 10px; margin: 12px 0; padding: 0; list-style: none; counter-reset: fix; }
+.fixes li { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; counter-increment: fix; }
+.fixes li::before { content: counter(fix); flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--brand); color: #fff; font-weight: 800; font-size: 0.9rem; }
+.fixes li div { flex: 1; min-width: 0; }
+.fixes em { margin-left: 6px; padding: 2px 9px; border-radius: 999px; background: #eefac9; color: var(--brand); font-size: 0.78rem; font-style: normal; white-space: nowrap; }
+.fixes p { margin: 3px 0 0; font-size: 0.9rem; color: var(--muted); }
+.fixes p b { color: var(--ink); }
+.fixes button { flex: none; }
+@media (max-width: 620px) { .fixes li { flex-wrap: wrap; } .fixes li div { flex: 1 1 calc(100% - 60px); } .fixes button { width: 100%; } }
+.rate-money { margin-top: 16px; }

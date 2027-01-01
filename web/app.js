@@ -1399,45 +1399,154 @@ async function askHelper(question, memory = HELPER_MEMORY) {
 }
 
 // Show "Loading", then what getHtml() returns, or a clear message with a "Try again" button
-async function loadIntoLeagues(back, what, getHtml) {
+async function loadIntoLeagues(back, what, getHtml, whenShown = () => {}) {
   const view = $("leaguesView");
   const here = location.hash;
   view.innerHTML = `${back}<div class="notice" role="status">Loading ${what}...</div>`;
   try {
     const html = await getHtml();
-    if (location.hash === here) view.innerHTML = back + html; // unless you left the page meanwhile
+    if (location.hash !== here) return; // you left the page meanwhile
+    view.innerHTML = back + html;
+    whenShown();
   } catch (error) {
     if (location.hash !== here) return;
     view.innerHTML = `${back}<div class="notice" role="alert">${escapeHtml(error.message)} <button type="button" class="ghost" id="leagueRetry">Try again</button></div>`;
-    $("leagueRetry").addEventListener("click", () => loadIntoLeagues(back, what, getHtml));
+    $("leagueRetry").addEventListener("click", () => loadIntoLeagues(back, what, getHtml, whenShown));
   }
+}
+
+// The teams of everyone in a league, for the live table (issue #94). The rules are in web/liverank.js.
+// Teams can't change after the deadline, so they stay in this browser until the next gameweek.
+const LEAGUE_TEAMS_KEY = "fpl-pick-score-league-teams"; // { gameweek, teams: { team_id: team } }
+
+async function leagueTeams(managers, gameweek, onProgress) {
+  const old = readJson(LEAGUE_TEAMS_KEY, null);
+  const saved = old?.gameweek === gameweek ? old.teams : {};
+  const ask = async (id) => {
+    const { points, transfers_cost, total_points, chip, picks, ...team } = await askHelper(`rival/${id}`);
+    return { gameweek: team.gameweek, points, transfers_cost, total_points, chip, picks }; // only what the rules need
+  };
+  const teams = await loadTeams({ ids: managers.map((m) => m.team_id), gameweek, saved, ask, onProgress });
+  const fresh = [...teams].filter(([, team]) => team.gameweek === gameweek);
+  try {
+    localStorage.setItem(LEAGUE_TEAMS_KEY, JSON.stringify({ gameweek, teams: { ...saved, ...Object.fromEntries(fresh) } }));
+  } catch (error) {
+    // the browser's storage is full or off: it still works, it only has to ask again next time
+  }
+  return teams;
 }
 
 function renderLeague(leagueId) {
   const back = `<a class="back-link" href="#/leagues">‹ All my leagues</a>`;
-  return loadIntoLeagues(back, "the league", async () => leagueTableHtml(await askHelper(`league/${leagueId}`)));
+  let league;
+  clearTimeout(leagueTimer);
+  return loadIntoLeagues(back, "the league", async () => {
+    league = await askHelper(`league/${leagueId}`);
+    return leagueHtml(league);
+  }, () => updateLeague(league));
 }
 
-function leagueTableHtml(league) {
+function leagueHtml(league) {
   const mine = imported?.leagues.classic.find((l) => l.id === league.league_id);
   const listed = league.managers.some((m) => m.team_id === imported?.team_id);
-  const rows = league.managers.map((m) => `
-    <tr class="${m.team_id === imported?.team_id ? "mine" : ""}" data-open="#/leagues/${league.league_id}/team/${m.team_id}">
-      <td class="table-rank"><b>${m.rank.toLocaleString()}</b>${movement(m.rank, m.last_rank)}</td>
-      <td class="table-team"><a href="#/leagues/${league.league_id}/team/${m.team_id}">${escapeHtml(m.team_name)}</a><small>${escapeHtml(m.manager)}${m.team_id === imported?.team_id ? " (you)" : ""}</small></td>
-      <td>${m.gameweek_points}</td>
-      <td><b>${m.total_points.toLocaleString()}</b></td>
-    </tr>`).join("");
   return `
     <h2 class="league-title">${escapeHtml(league.name)}</h2>
     ${mine?.rank && !listed ? `<p class="league-note">You are <b>${mine.rank.toLocaleString()}</b> in this league, so you are not in the list below.</p>` : ""}
-    ${rows ? `
+    <div id="leagueLive" role="status"></div>
+    ${league.managers.length ? `
     <p class="league-note">Click a manager to see their team.</p>
-    <table class="league-table">
-      <thead><tr><th>Rank</th><th>Team</th><th><abbr title="Points in the last gameweek">GW</abbr></th><th>Total</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>` : `<div class="notice">This league has no table yet.</div>`}
+    <div id="leagueTable">${leagueTableHtml(league.league_id, league.managers)}</div>` : `<div class="notice">This league has no table yet.</div>`}
     ${league.has_more ? `<p class="league-note">Only the first ${league.managers.length} managers are shown, because FPL asks apps not to send too many requests.</p>` : ""}`;
+}
+
+// rows: FPL's table, or the live one from liveTable() in web/liverank.js
+function leagueTableHtml(leagueId, rows, isLive = false) {
+  const body = rows.map((m) => {
+    const isMe = m.team_id === imported?.team_id;
+    const link = `#/leagues/${leagueId}/team/${m.team_id}`;
+    const move = !isLive ? movement(m.rank, m.last_rank) : m.known ? movement(m.rank, m.rank + m.move) : "";
+    const points = !isLive ? m.gameweek_points : m.known ? m.live : "–";
+    return `
+    <tr class="${isMe ? "mine" : ""}" data-open="${link}">
+      <td class="table-rank"><b>${m.rank.toLocaleString()}</b>${move}</td>
+      <td class="table-team"><a href="${link}">${escapeHtml(m.team_name)}</a><small>${escapeHtml(m.manager)}${isMe ? " (you)" : ""}</small></td>
+      <td>${points}</td>
+      <td><b>${(isLive ? m.total : m.total_points).toLocaleString()}</b></td>
+    </tr>`;
+  }).join("");
+  const gameweek = isLive ? `<abbr title="Live points, after the cost of transfers">Live</abbr>` : `<abbr title="Points in the last gameweek">GW</abbr>`;
+  return `
+    <table class="league-table">
+      <thead><tr><th>Rank</th><th>Team</th><th>${gameweek}</th><th>Total</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table>`;
+}
+
+// ---------- the live table of a league (issue #94) ----------
+// FPL's table shows at once. While a gameweek is on, the live one takes its place and updates every minute.
+let leagueTimer = null;
+
+async function updateLeague(league) {
+  const here = location.hash;
+  const isGone = () => location.hash !== here || !$("leagueLive");
+  const updateIn = (wait) => {
+    clearTimeout(leagueTimer);
+    if (wait === null || isGone()) return;
+    leagueTimer = setTimeout(() => {
+      if (isGone()) return;
+      if (document.hidden) return updateIn(LIVE_REFRESH); // nobody is looking, so don't ask FPL
+      updateLeague(league);
+    }, Math.min(wait, LONGEST_WAIT));
+  };
+  if (!league.managers.length) return;
+  const wasLive = Boolean($("leagueLive").innerHTML);
+  try {
+    const live = await askLive(await defaultLiveGameweek());
+    if (isGone()) return;
+    if (!isLeagueLive(live.games)) {
+      if (wasLive) return renderLeague(league.league_id); // FPL has confirmed everything: back to its own table
+      return updateIn(nextRefresh(live.games, Date.now()));
+    }
+    const teams = await leagueTeams(league.managers, live.gameweek, (ready, all) => {
+      if (!wasLive && !isGone()) $("leagueLive").innerHTML = `<p class="league-note">Loading the live table: ${ready} of ${all} teams...</p>`;
+    });
+    if (isGone()) return;
+    const table = liveTable(league.managers, teams, livePoints(live), live.gameweek);
+    if (!table.some((row) => row.known)) throw new Error("no teams");
+    $("leagueTable").innerHTML = leagueTableHtml(league.league_id, table, true);
+    $("leagueLive").innerHTML = liveRankHtml(table, live.gameweek);
+    updateIn(nextRefresh(live.games, Date.now()) ?? LIVE_REFRESH * 10); // all games are over: wait for FPL's last check
+  } catch (error) {
+    if (isGone()) return;
+    const old = $("leagueLive").querySelector(".live-rank");
+    const message = old ? "Can't update right now, so these numbers are a bit old." : "The live table can't load right now. This is FPL's own table.";
+    $("leagueLive").querySelector(".live-old")?.remove();
+    if (!old) $("leagueLive").innerHTML = "";
+    $("leagueLive").insertAdjacentHTML("afterbegin", `<p class="live-old">${message} Trying again every minute.</p>`);
+    updateIn(LIVE_REFRESH);
+  }
+}
+
+function liveRankHtml(table, gameweek) {
+  const time = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const gaps = myGaps(table, imported?.team_id);
+  const missing = table.filter((row) => !row.known).length;
+  const card = (label, value, sub) => `<div class="stat"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
+  const points = (number) => `${number.toLocaleString()} <small>${number === 1 ? "point" : "points"}</small>`;
+  const name = (row) => escapeHtml(row.team_name);
+  const cards = !gaps ? "" : `
+    <div class="league-summary">
+      ${card("Your live rank", `${gaps.me.rank}${gaps.me.known ? ` ${movement(gaps.me.rank, gaps.me.rank + gaps.me.move)}` : ""}`, "places since this gameweek started")}
+      ${gaps.above ? card("To the one above", points(gaps.toAbove), name(gaps.above)) : card("You are", "1st 🏆", "nobody has more points")}
+      ${gaps.above && gaps.above !== gaps.leader ? card("To the leader", points(gaps.toLeader), name(gaps.leader)) : ""}
+      ${gaps.below ? card("Ahead of the next one", points(gaps.toBelow), name(gaps.below)) : ""}
+    </div>`;
+  return `
+    <section class="live-rank">
+      <p class="live-rank-head"><strong>Live estimate</strong> Gameweek ${gameweek} · Updated ${time}</p>
+      ${cards}
+      <p class="league-note">It can still change. FPL makes the automatic substitutions, and gives the armband to the vice-captain, after the gameweek.${missing ? ` ${missing} ${missing === 1 ? "team" : "teams"} could not load (–), so we use FPL's total there.` : ""}</p>
+    </section>`;
 }
 
 // ---------- a rival's team (issue #84) ----------

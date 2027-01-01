@@ -422,6 +422,28 @@ On the **Leagues** page, click a league to see its table, then click a manager t
 
 The comparison rules are in `web/rival.js` (tested in `tests/rival.test.js`). The data comes through the helper: `src/server/serve.py` on your computer, `worker/team-api.js` on Cloudflare.
 
+## How the live league table works (issue #94)
+
+Open a league on **Leagues**. From the first kickoff of a gameweek until FPL has confirmed every game, you see our own live table: your live rank, the gap to the manager above you, to the leader and to the one below you. It updates every minute while a game is on. Before and after that you see FPL's own table.
+
+**How a manager's total is worked out**
+
+`FPL's total - his points this gameweek + cost of transfers` gives his points before the gameweek. Then we add the live points of his team (with Triple Captain and Bench Boost) and take the cost of transfers off again. FPL's total can already hold a part of the gameweek, so adding live points to it would count them twice.
+
+Managers with the same points share a rank. The arrows compare with the start of the gameweek.
+
+**How we ask FPL politely:** nobody can change his team after the deadline, so each team is asked once per gameweek and then kept in your browser. We ask for 4 teams at a time and stop when several fail in a row.
+
+**Check:** after gameweek 18 we compared the table with FPL's for a league of 23 managers. All 23 totals, ranks and moves were the same.
+
+**Limits**
+- It is an estimate. FPL makes automatic substitutions, and gives the armband to the vice-captain, only after the gameweek.
+- Bonus points are our own estimate until FPL confirms them.
+- Only the first 50 managers of a league are counted.
+- When a team can't load, that manager shows "–" and keeps FPL's total.
+
+The rules are in `web/liverank.js` (tested in `tests/liverank.test.js`).
+
 ## How the Live page works (issue #86)
 
 The **Live** page shows every game of a gameweek with the score and the scorers. Click a game to open it.

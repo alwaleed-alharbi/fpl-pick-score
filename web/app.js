@@ -1485,8 +1485,18 @@ function renderAlertsPanel() {
     ${on && imported ? `<div class="alerts-kinds" role="group" aria-label="Kinds of alerts">${kinds}</div>
       <div class="alerts-foot"><p>${PERMISSION_TEXT[notifyPermission()]}</p>
         ${notifyPermission() === "default" ? `<button type="button" class="ghost" id="alertsAllow">Allow notifications</button>` : ""}
-        <button type="button" class="ghost" id="alertsTest">Send a test alert</button></div>` : ""}`;
+        <button type="button" class="ghost" id="alertsTest">Send a test alert</button></div>` : ""}
+    ${isInstalled() ? "" : INSTALL_HELP}`;
 }
+
+// Is this the app from the home screen, and not a page in the browser?
+const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const INSTALL_HELP = `
+  <details class="install-help"><summary>Put the app on your phone</summary>
+    <ul><li><b>iPhone:</b> open this page in Safari and tap Share (if you do not see it, tap ⋯ first). Scroll down and tap Add to Home Screen.</li>
+      <li><b>Android:</b> open this page in Chrome, tap the ⋮ menu, then Install app or Add to Home screen.</li></ul>
+    <p>Then open the app from your home screen. On an iPhone you import your team there once more.</p>
+  </details>`;
 
 // May we show real notifications, outside the page? "granted", "denied", "default" (not asked yet) or "missing"
 const notifyPermission = () => (typeof Notification === "undefined" ? "missing" : Notification.permission);
@@ -1494,7 +1504,7 @@ const PERMISSION_TEXT = {
   granted: "You see alerts here, and as notifications when you use something else.",
   default: "You see alerts inside the app. Allow notifications to see them when you use something else too.",
   denied: "You see alerts inside the app only, because this browser blocks our notifications. You can change that in the browser's settings for this site.",
-  missing: "You see alerts inside the app only, because this browser has no notifications here.",
+  missing: "You see alerts inside the app only. On an iPhone, notifications need the app on your Home Screen first.",
 };
 
 async function onAlertButton(event) {
@@ -1521,15 +1531,22 @@ function showAlert(alert, isTest = false) {
   closeLater(); // it waits for you when the page is hidden
 
   if (notifyPermission() !== "granted" || (document.hasFocus() && !isTest)) return;
+  showNotification(alert);
+}
+
+async function showNotification(alert) {
+  const options = { body: alert.body, tag: alert.tag, icon: "icons/icon-192.png", data: { href: alert.href } };
   try {
-    const note = new Notification(alert.title, { body: alert.body, tag: alert.tag });
+    const worker = await navigator.serviceWorker?.getRegistration();
+    if (worker?.active) return await worker.showNotification(alert.title, options); // the only way on a phone
+    const note = new Notification(alert.title, options);
     note.onclick = () => {
       window.focus();
       location.hash = alert.href;
       note.close();
     };
   } catch (error) {
-    /* phones allow this only for an installed app; the message inside the app is still there */
+    /* the message inside the app is still there */
   }
 }
 
@@ -2853,6 +2870,11 @@ async function start() {
   render();
   showPage();
   restartAlerts();
+  // for notifications on a phone; the app also works without it
+  navigator.serviceWorker?.register("sw.js").catch(() => {});
+  navigator.serviceWorker?.addEventListener("message", (event) => {
+    if (event.data?.goTo) location.hash = event.data.goTo;
+  });
 }
 
 start();
